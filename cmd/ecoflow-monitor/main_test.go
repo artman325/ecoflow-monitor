@@ -148,13 +148,13 @@ func TestStateUpdateFailures(t *testing.T) {
 	lastUpdate := time.Now().Add(time.Duration(-10) * time.Minute)
 	now := time.Now()
 	st := refreshState{
-		lastTelemetry: &ecoflow.Telemetry{WattsInSum: 111},
+		lastTelemetry: &ecoflow.Telemetry{TotalInWatts: 111},
 		lastUpdate:    lastUpdate,
 		failures:      0,
 	}
 	res := refreshResult{
 		device:    nil,
-		telemetry: &ecoflow.Telemetry{WattsInSum: 222},
+		telemetry: &ecoflow.Telemetry{TotalInWatts: 222},
 		err:       ecoflow.ErrDeviceNotFound,
 	}
 
@@ -168,7 +168,7 @@ func TestStateUpdateFailures(t *testing.T) {
 	}
 
 	expectedWattsInSum := 111
-	gotWattsInSum := st.lastTelemetry.WattsInSum
+	gotWattsInSum := st.lastTelemetry.TotalInWatts
 	if gotWattsInSum != expectedWattsInSum {
 		t.Fatalf("got = %v, expected %v", gotWattsInSum, expectedWattsInSum)
 	}
@@ -207,20 +207,20 @@ func TestStateUpdateTelemetryWhenOnline(t *testing.T) {
 	now := time.Now()
 
 	st := refreshState{
-		lastTelemetry: &ecoflow.Telemetry{WattsInSum: 111},
+		lastTelemetry: &ecoflow.Telemetry{TotalInWatts: 111},
 		lastUpdate:    lastUpdate,
 		failures:      0,
 	}
 	res := refreshResult{
 		device:    &ecoflow.DeviceInfo{Online: 1},
-		telemetry: &ecoflow.Telemetry{WattsInSum: 222},
+		telemetry: &ecoflow.Telemetry{TotalInWatts: 222},
 		err:       nil,
 	}
 
 	st.update(&res, now)
 
 	expected := 222
-	got := st.lastTelemetry.WattsInSum
+	got := st.lastTelemetry.TotalInWatts
 
 	if got != expected {
 		t.Fatalf("got = %v, expected %v", got, expected)
@@ -239,13 +239,13 @@ func TestStateUpdateTelemetryWhenOffline(t *testing.T) {
 	now := time.Now()
 
 	st := refreshState{
-		lastTelemetry: &ecoflow.Telemetry{WattsInSum: 111},
+		lastTelemetry: &ecoflow.Telemetry{TotalInWatts: 111},
 		lastUpdate:    lastUpdate,
 		failures:      0,
 	}
 	res := refreshResult{
 		device:    &ecoflow.DeviceInfo{Online: 0},
-		telemetry: &ecoflow.Telemetry{WattsInSum: 222},
+		telemetry: &ecoflow.Telemetry{TotalInWatts: 222},
 		err:       nil,
 	}
 
@@ -259,7 +259,7 @@ func TestStateUpdateTelemetryWhenOffline(t *testing.T) {
 	}
 
 	expectedWattsInSum := 222
-	gotWattsInSum := st.lastTelemetry.WattsInSum
+	gotWattsInSum := st.lastTelemetry.TotalInWatts
 	if gotWattsInSum != expectedWattsInSum {
 		t.Fatalf("got = %v, expected %v", gotWattsInSum, expectedWattsInSum)
 	}
@@ -277,7 +277,7 @@ func TestStateUpdateKeepsTelemetryWhenOffline(t *testing.T) {
 	now := time.Now()
 
 	st := refreshState{
-		lastTelemetry: &ecoflow.Telemetry{WattsInSum: 111},
+		lastTelemetry: &ecoflow.Telemetry{TotalInWatts: 111},
 		lastUpdate:    lastUpdate,
 		failures:      0,
 	}
@@ -297,7 +297,7 @@ func TestStateUpdateKeepsTelemetryWhenOffline(t *testing.T) {
 	}
 
 	expectedWattsInSum := 111
-	gotWattsInSum := st.lastTelemetry.WattsInSum
+	gotWattsInSum := st.lastTelemetry.TotalInWatts
 	if gotWattsInSum != expectedWattsInSum {
 		t.Fatalf("got = %v, expected %v", gotWattsInSum, expectedWattsInSum)
 	}

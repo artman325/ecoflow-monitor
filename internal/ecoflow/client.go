@@ -41,15 +41,15 @@ type DeviceInfo struct {
 }
 
 type Telemetry struct {
-	LcdShowSoc  int `json:"ems.lcdShowSoc"` // battery level shown on the station's screen, %
-	WattsInSum  int `json:"pd.wattsInSum"`  // total input power, W
-	WattsOutSum int `json:"pd.wattsOutSum"` // total output power (all ports), W
-	RemainTime  int `json:"pd.remainTime"`  // minutes until full (charging) or until empty (discharging), always positive; 5999 = neither
+	BatteryPercent int `json:"ems.lcdShowSoc"` // battery level shown on the station's screen, %
+	TotalInWatts   int `json:"pd.wattsInSum"`  // total input power, W
+	TotalOutWatts  int `json:"pd.wattsOutSum"` // total output power (all ports), W
+	RemainMinutes  int `json:"pd.remainTime"`  // minutes until full (charging) or until empty (discharging), always positive; 5999 = neither
 
-	InputWatts     int `json:"inv.inputWatts"`    // AC input (grid) power, W; 0 while plugged in means grid power is out
-	OutputWatts    int `json:"inv.outputWatts"`   // AC outlets output power, W
-	Temp           int `json:"bmsMaster.temp"`    // main battery temperature, °C
-	SysChgDsgState int `json:"pd.sysChgDsgState"` // `2` = charging, `1` = not charging(both discharging and passthrough). Use input/output watts to tell them apart.
+	ACInWatts   int `json:"inv.inputWatts"`    // AC input (grid) power, W; 0 while plugged in means grid power is out
+	ACOutWatts  int `json:"inv.outputWatts"`   // AC outlets output power, W
+	BatteryTemp int `json:"bmsMaster.temp"`    // main battery temperature, °C
+	ChargeState int `json:"pd.sysChgDsgState"` // 2 = charging, 1 = not charging (both discharging and passthrough). Use input/output watts to tell them apart.
 }
 
 type APIError struct {
