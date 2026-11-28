@@ -12,7 +12,7 @@ Not documented by EcoFlow.
   During that window the monitor keeps showing the cached values as fresh,
   and `LastUpdate` keeps moving.
 - `pd.remainTime` is always positive: minutes to full while charging,
-  minutes to empty while discharging. `5999` = neither (passthrough).
+  minutes to empty while discharging. `5999` = 99:59, the display cap (seen when the battery is barely discharging).
 - `pd.sysChgDsgState`: `2` = charging, `1` = not charging
   (both discharging and passthrough). Use input/output watts to tell them apart.
 - Error codes seen so far:
@@ -25,3 +25,18 @@ Not documented by EcoFlow.
 Polls every `EF_INTERVAL_SECONDS` (default 60, min 10).
 On errors it backs off to 1, 2, 3, 5 minutes and stays at 5 until a request
 succeeds. If `EF_INTERVAL_SECONDS` is longer, it is used as is.
+
+## Running more than one copy
+
+There is no single-instance check. Every copy polls the API on its own.
+
+To watch the console while the autostarted copy is running, start
+a second one with `-no-registry`. It prints to the console and leaves
+the registry alone. It still sends its own API requests, so close it
+when you are done.
+
+Without the flag, a second copy also writes to the registry:
+
+- it clears the registry values on startup, so the widgets go blank
+  until its first update;
+- the copies overwrite each other's values, and the last write wins.
