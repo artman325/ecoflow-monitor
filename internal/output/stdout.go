@@ -1,0 +1,73 @@
+package output
+
+import (
+	"fmt"
+	"time"
+)
+
+// WriteStdout prints the snapshot to stdout as a single line, for example:
+// 15:14:18 online   94% in  184W out  184W remain 5999m 28°C updated 15:14:18
+func (snap *Snapshot) WriteStdout() error {
+
+	var heartbeatStr string
+	var onlineStr string
+	var batteryPercentStr string
+	var totalInWattsStr string
+	var totalOutWattsStr string
+	var remainMinutesStr string
+	var batteryTempStr string
+	var lastUpdateStr string
+	// ACInWatts, ACOutWatts and ChargeState are intentionally not shown in the console.
+
+	if snap.Heartbeat.IsZero() {
+		heartbeatStr = "--:--:--"
+	} else {
+		heartbeatStr = snap.Heartbeat.Format(time.TimeOnly)
+	}
+
+	if snap.HasDevice {
+		if snap.Online {
+			onlineStr = "online"
+		} else {
+			onlineStr = "offline"
+		}
+	} else {
+		onlineStr = "-"
+	}
+
+	if snap.HasTelemetry {
+		batteryPercentStr = fmt.Sprintf("%d%%", snap.BatteryPercent)
+		totalInWattsStr = fmt.Sprintf("%dW", snap.TotalInWatts)
+		totalOutWattsStr = fmt.Sprintf("%dW", snap.TotalOutWatts)
+		remainMinutesStr = fmt.Sprintf("%dm", snap.RemainMinutes)
+		batteryTempStr = fmt.Sprintf("%d°C", snap.BatteryTemp)
+		if snap.LastUpdate.IsZero() {
+			lastUpdateStr = "--:--:--"
+		} else {
+			lastUpdateStr = snap.LastUpdate.Format(time.TimeOnly)
+		}
+	} else {
+		batteryPercentStr = "-"
+		totalInWattsStr = "-"
+		totalOutWattsStr = "-"
+		remainMinutesStr = "-"
+		batteryTempStr = "-"
+		lastUpdateStr = "--:--:--"
+	}
+
+	pattern := "%8s %-8s %3s in %5s out %5s remain %5s %4s updated %8s\n"
+	args := []any{
+		heartbeatStr,
+		onlineStr,
+		batteryPercentStr,
+		totalInWattsStr,
+		totalOutWattsStr,
+		remainMinutesStr,
+		batteryTempStr,
+		lastUpdateStr,
+	}
+
+	_, err := fmt.Printf(pattern, args...)
+
+	return err
+}

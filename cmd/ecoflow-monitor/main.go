@@ -12,6 +12,7 @@ import (
 
 	"github.com/artman325/ecoflow-monitor/internal/config"
 	"github.com/artman325/ecoflow-monitor/internal/ecoflow"
+	"github.com/artman325/ecoflow-monitor/internal/output"
 )
 
 type refreshResult struct {
@@ -57,6 +58,7 @@ func main() {
 	}
 
 	envPath := flag.String("env", filepath.Join(filepath.Dir(e), ".env"), "path to env file")
+	noRegistry := flag.Bool("no-registry", false, "do not write to the registry (for a second copy that only prints to the console)")
 	flag.Parse()
 	cfg, err := config.Load(*envPath)
 
@@ -65,18 +67,25 @@ func main() {
 		os.Exit(1)
 	}
 
+	if !*noRegistry {
+		if err := output.ResetRegistry(); err != nil {
+			fmt.Fprintf(os.Stderr, "registry: %v\n", err)
+			os.Exit(1)
+		}
+	}
+
 	c := ecoflow.NewClient(cfg.Host, cfg.AccessKey, cfg.SecretKey)
 
-	run(ctx, c, cfg)
+	fmt.Println("started")
+	run(ctx, c, cfg, *noRegistry)
 
-	fmt.Println("Программа корректно завершена")
+	fmt.Println("exited cleanly")
 }
 
-func run(ctx context.Context, c *ecoflow.Client, cfg *config.Config) {
+func run(ctx context.Context, c *ecoflow.Client, cfg *config.Config, noRegistry bool) {
 	var st refreshState
 
 	for {
-
 		res := refresh(c, cfg.SN, &st)
 
 		if res.err != nil {
@@ -88,23 +97,65 @@ func run(ctx context.Context, c *ecoflow.Client, cfg *config.Config) {
 			}
 		}
 
-		st.update(&res, time.Now())
+		now := time.Now()
+
+		st.update(&res, now)
 
 		// send to registry. for now just print
-		fmt.Println(res.device)
-		fmt.Println(st.lastTelemetry)
+		// fmt.Println(res.device)
+		// fmt.Println(st.lastTelemetry)
+		snap := buildSnapshot(st, res, now)
+
+		if err := snap.WriteStdout(); err != nil {
+			fmt.Fprintf(os.Stderr, "stdout: %v\n", err)
+		}
+		if !noRegistry {
+			if err := snap.WriteRegistry(); err != nil {
+				fmt.Fprintf(os.Stderr, "registry: %v\n", err)
+			}
+		}
 
 		pause := calculatePause(cfg.Interval, st.failures)
 
 		select {
 		case <-ctx.Done():
-			// Контекст отменен — выходим из функции и прерываем бесконечный цикл
-			fmt.Println("Остановка цикла:", ctx.Err())
+			// Context cancelled — exiting the function and breaking the infinite loop
+			fmt.Println("stopping...", ctx.Err())
 			return
 		case <-time.After(pause):
-			fmt.Println("Работаю...")
+
 		}
 	}
+}
+
+func buildSnapshot(st refreshState, rr refreshResult, now time.Time) *output.Snapshot {
+
+	out := output.Snapshot{}
+	if rr.device != nil {
+		out.HasDevice = true
+		out.Online = rr.device.IsOnline()
+	}
+	if rr.telemetry != nil {
+		out.HasTelemetry = true
+		out.ACInWatts = rr.telemetry.ACInWatts
+		out.ACOutWatts = rr.telemetry.ACOutWatts
+		out.BatteryPercent = rr.telemetry.BatteryPercent
+		out.BatteryTemp = rr.telemetry.BatteryTemp
+		out.ChargeState = rr.telemetry.ChargeState
+		out.RemainMinutes = rr.telemetry.RemainMinutes
+		out.TotalInWatts = rr.telemetry.TotalInWatts
+		out.TotalOutWatts = rr.telemetry.TotalOutWatts
+		out.LastUpdate = st.lastUpdate
+	}
+
+	if rr.err != nil {
+		out.ErrorText = rr.err.Error()
+		out.ErrorCategory = errorCategory(rr.err)
+	}
+
+	out.Heartbeat = now
+
+	return &out
 }
 
 // calculatePause returns the delay before the next poll.
