@@ -22,7 +22,7 @@ Not documented by EcoFlow.
 
 ## Usage
 
-    ecoflow.exe [-env path] [-no-registry]
+    ecoflow-monitor.exe [-env path] [-no-registry]
 
 - `-env` path to the `.env` file (default: next to the executable)
 - `-no-registry` print to the console only, do not touch the registry
