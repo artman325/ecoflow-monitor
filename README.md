@@ -20,6 +20,13 @@ Not documented by EcoFlow.
   - `8513` accessKey is invalid
   - `8521` signature is wrong
 
+## Usage
+
+    ecoflow.exe [-env path] [-no-registry]
+
+- `-env` path to the `.env` file (default: next to the executable)
+- `-no-registry` print to the console only, do not touch the registry
+
 ## Polling
 
 Polls every `EF_INTERVAL_SECONDS` (default 60, min 10).
