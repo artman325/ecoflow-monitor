@@ -22,8 +22,10 @@ const (
 	valHasDevice = "HasDevice"
 	valOnline    = "Online"
 
-	valLastUpdate    = "LastUpdate"
-	valHeartbeat     = "Heartbeat"
+	valLastUpdate = "LastUpdate"
+	valHeartbeat  = "Heartbeat"
+
+	valHasError      = "HasError"
 	valErrorCategory = "ErrorCategory"
 	valErrorText     = "ErrorText"
 )
@@ -49,8 +51,8 @@ func toLocalSecondsSince1601(t time.Time) string {
 
 // snapshotValues returns the registry values that need to be written
 // for this snapshot, as name -> data. Groups without new data are skipped,
-// so the registry keeps the last known values. ErrorText and ErrorCategory
-// are always returned; an empty string means no error.
+// so the registry keeps the last known values. HasError, ErrorCategory and
+// ErrorText are always returned, so a fixed error gets cleared.
 func snapshotValues(snap *Snapshot) map[string]string {
 	values := make(map[string]string)
 
@@ -78,6 +80,7 @@ func snapshotValues(snap *Snapshot) map[string]string {
 		}
 	}
 
+	values[valHasError] = boolToStr(snap.HasError)
 	values[valErrorText] = snap.ErrorText
 	values[valErrorCategory] = snap.ErrorCategory
 
@@ -100,6 +103,7 @@ func resetValues() map[string]string {
 		valChargeState:    "0",
 		valHasTelemetry:   "0",
 		valLastUpdate:     "0",
+		valHasError:       "0",
 		valErrorText:      "",
 		valErrorCategory:  "",
 	}

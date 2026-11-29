@@ -55,17 +55,17 @@ func TestRegistryValues(t *testing.T) {
 		{
 			name:     "empty",
 			input:    Snapshot{},
-			expected: map[string]string{"ErrorCategory": "", "ErrorText": ""},
+			expected: map[string]string{"ErrorCategory": "", "ErrorText": "", "HasError": "0"},
 		},
 		{
 			name:     "device only - offline",
 			input:    Snapshot{HasDevice: true, Online: false},
-			expected: map[string]string{"HasDevice": "1", "Online": "0", "ErrorCategory": "", "ErrorText": ""},
+			expected: map[string]string{"HasDevice": "1", "Online": "0", "ErrorCategory": "", "ErrorText": "", "HasError": "0"},
 		},
 		{
 			name:     "device only - online",
 			input:    Snapshot{HasDevice: true, Online: true},
-			expected: map[string]string{"HasDevice": "1", "Online": "1", "ErrorCategory": "", "ErrorText": ""},
+			expected: map[string]string{"HasDevice": "1", "Online": "1", "ErrorCategory": "", "ErrorText": "", "HasError": "0"},
 		},
 		{
 			name: "telemetry with zero lastUpdate",
@@ -92,7 +92,7 @@ func TestRegistryValues(t *testing.T) {
 				"TotalInWatts":   "16",
 				"TotalOutWatts":  "17",
 				"HasDevice":      "1", "Online": "1", "HasTelemetry": "1",
-				"ErrorCategory": "", "ErrorText": ""},
+				"ErrorCategory": "", "ErrorText": "", "HasError": "0"},
 		},
 		{
 			name: "full telemetry",
@@ -123,12 +123,12 @@ func TestRegistryValues(t *testing.T) {
 				"HasDevice":      "1", "Online": "1", "HasTelemetry": "1",
 				"LastUpdate":    "11644473600",
 				"Heartbeat":     "11644480800",
-				"ErrorCategory": "", "ErrorText": ""},
+				"ErrorCategory": "", "ErrorText": "", "HasError": "0"},
 		},
 		{
 			name:     "telemetry failed",
-			input:    Snapshot{HasDevice: true, Online: true, ErrorCategory: "connection", ErrorText: "device telemetry: decode response: bla bla bla"},
-			expected: map[string]string{"HasDevice": "1", "Online": "1", "ErrorCategory": "connection", "ErrorText": "device telemetry: decode response: bla bla bla"},
+			input:    Snapshot{HasDevice: true, Online: true, ErrorCategory: "connection", ErrorText: "device telemetry: decode response: bla bla bla", HasError: true},
+			expected: map[string]string{"HasDevice": "1", "Online": "1", "ErrorCategory": "connection", "ErrorText": "device telemetry: decode response: bla bla bla", "HasError": "1"},
 		},
 	}
 
@@ -149,7 +149,6 @@ func TestSnapshotFields(t *testing.T) {
 		t.Errorf("map length (%d) does not match struct field count (%d)", len(resetVals), snapshotType.NumField())
 	}
 	for f := range snapshotType.Fields() {
-
 		val, ok := resetVals[f.Name]
 		if ok {
 			expected := "0"
@@ -160,7 +159,6 @@ func TestSnapshotFields(t *testing.T) {
 			if val != expected {
 				t.Errorf("%q: reset value %q, want %q", f.Name, val, expected)
 			}
-
 		} else {
 			t.Errorf("%q has no value in resetValues()", f.Name)
 

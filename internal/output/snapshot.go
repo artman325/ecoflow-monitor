@@ -19,8 +19,10 @@ type Snapshot struct {
 	HasDevice bool
 	Online    bool
 
-	LastUpdate    time.Time
-	Heartbeat     time.Time
+	LastUpdate time.Time
+	Heartbeat  time.Time
+
+	HasError      bool
 	ErrorCategory string
 	ErrorText     string
 }

@@ -110,6 +110,7 @@ func run(ctx context.Context, envPath string, noRegistry bool) {
 				fmt.Fprintln(os.Stderr, errCat)
 
 				snap := &output.Snapshot{}
+				snap.HasError = true
 				snap.ErrorText = err.Error()
 				snap.ErrorCategory = errCat
 				snap.Heartbeat = time.Now()
@@ -187,6 +188,7 @@ func buildSnapshot(st refreshState, rr refreshResult, now time.Time) *output.Sna
 	}
 
 	if rr.err != nil {
+		out.HasError = true
 		out.ErrorText = rr.err.Error()
 		out.ErrorCategory = errorCategory(rr.err)
 	}
