@@ -27,6 +27,17 @@ type Config struct {
 	Interval  time.Duration
 }
 
+// IsConfigError reports whether err comes from loading or validating the config.
+func IsConfigError(err error) bool {
+	return errors.Is(err, ErrInvalidLine) ||
+		errors.Is(err, ErrEnvFileNotFound) ||
+		errors.Is(err, ErrEnvFileUnreadable) ||
+		errors.Is(err, ErrInvalidAccessKey) ||
+		errors.Is(err, ErrInvalidSecretKey) ||
+		errors.Is(err, ErrInvalidHost) ||
+		errors.Is(err, ErrInvalidInterval)
+}
+
 func Load(path string) (*Config, error) {
 	conf := Config{}
 	envData, err := parse(path)

@@ -41,8 +41,8 @@ func (st *refreshState) update(rr *refreshResult, now time.Time) {
 	if rr.err == nil && rr.telemetry != nil && rr.device.IsOnline() {
 		st.lastUpdate = now
 	}
-
 }
+
 func (st *refreshState) needTelemetry(online bool) bool {
 	return st.lastTelemetry == nil || online
 }
@@ -60,12 +60,6 @@ func main() {
 	envPath := flag.String("env", filepath.Join(filepath.Dir(e), ".env"), "path to env file")
 	noRegistry := flag.Bool("no-registry", false, "do not write to the registry (for a second copy that only prints to the console)")
 	flag.Parse()
-	cfg, err := config.Load(*envPath)
-
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
 
 	if !*noRegistry {
 		if err := output.ResetRegistry(); err != nil {
@@ -74,62 +68,106 @@ func main() {
 		}
 	}
 
-	c := ecoflow.NewClient(cfg.Host, cfg.AccessKey, cfg.SecretKey)
-
 	fmt.Println("started")
-	run(ctx, c, cfg, *noRegistry)
+	run(ctx, *envPath, *noRegistry)
 
 	fmt.Println("exited cleanly")
 }
 
-func run(ctx context.Context, c *ecoflow.Client, cfg *config.Config, noRegistry bool) {
-	var st refreshState
+func writeSnapshot(snap *output.Snapshot, noRegistry bool) {
+	if err := snap.WriteStdout(); err != nil {
+		fmt.Fprintf(os.Stderr, "stdout: %v\n", err)
+	}
+	if !noRegistry {
+		if err := snap.WriteRegistry(); err != nil {
+			fmt.Fprintf(os.Stderr, "registry: %v\n", err)
+		}
+	}
+}
 
-	for {
-		res := refresh(c, cfg.SN, &st)
+// waitOrCancel waits for pause and reports whether it was cancelled by Ctrl+C.
+func waitOrCancel(ctx context.Context, pause time.Duration) bool {
+	select {
+	case <-ctx.Done():
+		fmt.Println("stopping...", ctx.Err())
+		return true
+	case <-time.After(pause):
 
-		if res.err != nil {
-			fmt.Fprintln(os.Stderr, res.err)
-			fmt.Fprintln(os.Stderr, errorCategory(res.err))
+	}
+	return false
+}
 
-			if errors.Is(res.err, ecoflow.ErrMultipleDevices) {
-				fmt.Fprintln(os.Stderr, "hint: set EF_SN in .env to one of the SNs above")
+func run(ctx context.Context, envPath string, noRegistry bool) {
+	var cfg *config.Config
+	var err error
+	for { // runs until Ctrl+C
+		for { // reading mode: retry loading .env until it succeeds
+			cfg, err = config.Load(envPath)
+
+			if err != nil {
+				errCat := errorCategory(err)
+				fmt.Fprintln(os.Stderr, err)
+				fmt.Fprintln(os.Stderr, errCat)
+
+				snap := &output.Snapshot{}
+				snap.ErrorText = err.Error()
+				snap.ErrorCategory = errCat
+				snap.Heartbeat = time.Now()
+
+				writeSnapshot(snap, noRegistry)
+			} else {
+				break
+			}
+
+			pause := time.Minute
+
+			if cancelled := waitOrCancel(ctx, pause); cancelled {
+				return
 			}
 		}
+		var st refreshState
+		c := ecoflow.NewClient(cfg.Host, cfg.AccessKey, cfg.SecretKey)
 
-		now := time.Now()
+		for { // polling mode: leaves on errors that need a .env fix
+			needReReadConfig := false
+			res := refresh(c, cfg.SN, &st)
 
-		st.update(&res, now)
+			if res.err != nil {
+				errCat := errorCategory(res.err)
+				fmt.Fprintln(os.Stderr, res.err)
+				fmt.Fprintln(os.Stderr, errCat)
 
-		// send to registry. for now just print
-		// fmt.Println(res.device)
-		// fmt.Println(st.lastTelemetry)
-		snap := buildSnapshot(st, res, now)
+				if errors.Is(res.err, ecoflow.ErrMultipleDevices) {
+					fmt.Fprintln(os.Stderr, "hint: set EF_SN in .env to one of the SNs above")
+				}
 
-		if err := snap.WriteStdout(); err != nil {
-			fmt.Fprintf(os.Stderr, "stdout: %v\n", err)
-		}
-		if !noRegistry {
-			if err := snap.WriteRegistry(); err != nil {
-				fmt.Fprintf(os.Stderr, "registry: %v\n", err)
+				if errCat == "credentials" || errCat == "device" {
+					needReReadConfig = true
+				}
 			}
-		}
 
-		pause := calculatePause(cfg.Interval, st.failures)
+			now := time.Now()
 
-		select {
-		case <-ctx.Done():
-			// Context cancelled — exiting the function and breaking the infinite loop
-			fmt.Println("stopping...", ctx.Err())
-			return
-		case <-time.After(pause):
+			st.update(&res, now)
 
+			snap := buildSnapshot(st, res, now)
+
+			writeSnapshot(snap, noRegistry)
+
+			pause := calculatePause(cfg.Interval, st.failures)
+
+			if cancelled := waitOrCancel(ctx, pause); cancelled {
+				return
+			}
+
+			if needReReadConfig {
+				break
+			}
 		}
 	}
 }
 
 func buildSnapshot(st refreshState, rr refreshResult, now time.Time) *output.Snapshot {
-
 	out := output.Snapshot{}
 	if rr.device != nil {
 		out.HasDevice = true
@@ -176,7 +214,6 @@ func calculatePause(interval time.Duration, failures int) time.Duration {
 }
 
 func refresh(c *ecoflow.Client, sn string, st *refreshState) refreshResult {
-
 	var res refreshResult
 	var devices []ecoflow.DeviceInfo
 
@@ -199,7 +236,6 @@ func refresh(c *ecoflow.Client, sn string, st *refreshState) refreshResult {
 }
 
 func errorCategory(err error) string {
-
 	if err == nil {
 		return ""
 	}
@@ -213,7 +249,8 @@ func errorCategory(err error) string {
 		}
 	} else if ecoflow.IsDeviceError(err) {
 		return "device"
+	} else if config.IsConfigError(err) {
+		return "config"
 	}
 	return "connection"
-
 }
