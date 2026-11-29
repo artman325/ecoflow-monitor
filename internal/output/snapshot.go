@@ -1,3 +1,5 @@
+// Package output writes snapshots to the console and, on Windows,
+// to the registry for Rainmeter and HWiNFO.
 package output
 
 import "time"
