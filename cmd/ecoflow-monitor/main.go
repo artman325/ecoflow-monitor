@@ -26,6 +26,9 @@ type refreshState struct {
 	failures      int
 }
 
+// version is set at build time: -ldflags "-X main.version=v0.1.0"
+var version = "dev"
+
 // minutes
 var backoffSteps = []int{0, 1, 2, 3, 5}
 
@@ -68,7 +71,7 @@ func main() {
 		}
 	}
 
-	fmt.Println("started")
+	fmt.Println("started", version)
 	run(ctx, *envPath, *noRegistry)
 
 	fmt.Println("exited cleanly")
