@@ -47,3 +47,10 @@ Without the flag, a second copy also writes to the registry:
 - it clears the registry values on startup, so the widgets go blank
   until its first update;
 - the copies overwrite each other's values, and the last write wins.
+
+## Config reload
+
+`.env` is read on startup. If it is missing or invalid, the monitor retries
+every minute instead of exiting. After a credentials or device error
+(wrong key, wrong `EF_SN`), it reads `.env` again, so a fix is picked up
+without a restart. Other changes, like `EF_INTERVAL_SECONDS`, need a restart.
