@@ -1,24 +1,33 @@
 # ecoflow-monitor
-EcoFlow station charge on Windows desktop (Rainmeter) and in-game OSD (RTSS). Learning Go.
 
-## Known API quirks
+Shows the charge of an EcoFlow power station on the Windows desktop
+through a Rainmeter skin. Showing it in games through HWiNFO and RTSS
+is planned.
 
-Found by testing a DELTA Max 2000 against the official Open API (EU host).
-Not documented by EcoFlow.
+It polls the official EcoFlow Open API and writes the state to the
+Windows registry, where Rainmeter reads it. Tested with a DELTA Max 2000.
 
-- `quota/all` has no timestamp. When the station goes offline, the API keeps
-  returning the last cached values with `code: "0"`.
-- `online` in `device/list` lags 5–8 minutes behind the real state.
-  During that window the monitor keeps showing the cached values as fresh,
-  and `LastUpdate` keeps moving.
-- `pd.remainTime` is always positive: minutes to full while charging,
-  minutes to empty while discharging. `5999` = 99:59, the display cap (seen when the battery is barely discharging).
-- `pd.sysChgDsgState`: `2` = charging, `1` = not charging
-  (both discharging and passthrough). Use input/output watts to tell them apart.
-- Error codes seen so far:
-  - `8512` no permission to do it (SN not bound to the account)
-  - `8513` accessKey is invalid
-  - `8521` signature is wrong
+This is mostly a project for learning Go.
+
+## Setup
+
+1. Get an Access Key and a Secret Key in the EcoFlow developer portal
+   for your account's region.
+2. Put `ecoflow-monitor.exe` and a `.env` file in the same folder:
+
+       EF_ACCESS_KEY=your-access-key
+       EF_SECRET_KEY=your-secret-key
+       # Optional:
+       # EF_SN=serial number, needed only if the account has several devices
+       # EF_HOST=https://api-e.ecoflow.com
+       # EF_INTERVAL_SECONDS=60
+
+3. Run `ecoflow-monitor.exe`. A status line is printed on every poll.
+4. Copy `rainmeter/EcoFlow` to `Documents\Rainmeter\Skins`, then in
+   Rainmeter choose Refresh all and load `EcoFlow\EcoFlow.ini`.
+
+To start it with Windows, put a shortcut to the exe in `shell:startup`
+and set Run to Minimized in the shortcut properties.
 
 ## Usage
 
@@ -27,11 +36,34 @@ Not documented by EcoFlow.
 - `-env` path to the `.env` file (default: next to the executable)
 - `-no-registry` print to the console only, do not touch the registry
 
+## Registry
+
+Values are written to `HKEY_CURRENT_USER\Software\ecoflow-monitor`,
+all as `REG_SZ`. Rainmeter reads numeric strings as numbers.
+
+- `HasTelemetry`, `HasDevice`, `HasError`: `1` or `0`.
+- `BatteryPercent`, `TotalInWatts`, `TotalOutWatts`, `ACInWatts`,
+  `ACOutWatts`, `RemainMinutes`, `BatteryTemp`, `ChargeState`, `Online`.
+- `LastUpdate`, `Heartbeat`: local time as seconds since 1601-01-01,
+  the format Rainmeter's Time measure expects.
+- `ErrorCategory`, `ErrorText`: empty when there is no error. Check
+  `HasError` instead of the text: Rainmeter reads an empty string as `0`.
+
+A poll without new data leaves the previous values in place. All values
+are reset on startup.
+
 ## Polling
 
 Polls every `EF_INTERVAL_SECONDS` (default 60, min 10).
 On errors it backs off to 1, 2, 3, 5 minutes and stays at 5 until a request
 succeeds. If `EF_INTERVAL_SECONDS` is longer, it is used as is.
+
+## Config reload
+
+`.env` is read on startup. If it is missing or invalid, the monitor retries
+every minute instead of exiting. After a credentials or device error
+(wrong key, wrong `EF_SN`), it reads `.env` again, so a fix is picked up
+without a restart. Other changes, like `EF_INTERVAL_SECONDS`, need a restart.
 
 ## Running more than one copy
 
@@ -48,9 +80,31 @@ Without the flag, a second copy also writes to the registry:
   until its first update;
 - the copies overwrite each other's values, and the last write wins.
 
-## Config reload
+## Known API quirks
 
-`.env` is read on startup. If it is missing or invalid, the monitor retries
-every minute instead of exiting. After a credentials or device error
-(wrong key, wrong `EF_SN`), it reads `.env` again, so a fix is picked up
-without a restart. Other changes, like `EF_INTERVAL_SECONDS`, need a restart.
+Found by testing a DELTA Max 2000 against the official Open API (EU host).
+Not documented by EcoFlow.
+
+- `quota/all` has no timestamp. When the station goes offline, the API keeps
+  returning the last cached values with `code: "0"`.
+- `online` in `device/list` lags 5–8 minutes behind the real state.
+  During that window the monitor keeps showing the cached values as fresh,
+  and `LastUpdate` keeps moving.
+- `pd.remainTime` is always positive: minutes to full while charging,
+  minutes to empty while discharging. `5999` = 99:59, the display cap
+  (seen when the battery is barely discharging).
+- `pd.sysChgDsgState`: `2` = charging, `1` = not charging
+  (both discharging and passthrough). Use input/output watts to tell them apart.
+- Battery health is reported too, not used yet: `bmsMaster.soh` (%),
+  `bmsMaster.designCap` and `bmsMaster.fullCap` (mAh), `bmsMaster.cycles`.
+- Error codes seen so far:
+  - `8512` no permission to do it (SN not bound to the account)
+  - `8513` accessKey is invalid
+  - `8521` signature is wrong
+
+## Build
+
+    GOOS=windows GOARCH=amd64 go build -o ecoflow-monitor.exe ./cmd/ecoflow-monitor
+
+The skin file is saved as UTF-16 LE: Rainmeter needs it for the non-ASCII
+characters (▲ ▼ ◐ °).
