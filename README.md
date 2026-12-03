@@ -31,10 +31,16 @@ and set Run to Minimized in the shortcut properties.
 
 ## Usage
 
-    ecoflow-monitor.exe [-env path] [-no-registry]
+    ecoflow-monitor.exe [-env path] [-no-registry] [-log path] [-raw path]
 
 - `-env` path to the `.env` file (default: next to the executable)
 - `-no-registry` print to the console only, do not touch the registry
+- `-log` also write the console output (status lines and errors) to a file
+- `-raw` write the full `quota/all` data of every poll to a file,
+  one JSON object per line
+
+Relative paths for `-log` and `-raw` are resolved from the working
+directory, not from the folder of the executable.
 
 ## Registry
 
@@ -57,6 +63,30 @@ are reset on startup.
 Polls every `EF_INTERVAL_SECONDS` (default 60, min 10).
 On errors it backs off to 1, 2, 3, 5 minutes and stays at 5 until a request
 succeeds. If `EF_INTERVAL_SECONDS` is longer, it is used as is.
+
+## Log files
+
+Both files are opened for appending, so a restart adds to them.
+There is no rotation: the files grow until you delete them.
+If a file cannot be opened on startup, the monitor exits.
+If a write fails later, the error is printed and polling goes on.
+
+`-raw` writes one line per poll that fetched telemetry:
+
+    {"time":"2026-12-03T17:01:05.123+02:00","online":true,"data":{...}}
+
+- `data` is the `data` object of the `quota/all` response as is,
+  hundreds of keys, a few KB per line.
+- `online` comes from `device/list`. `false` means the values are
+  the station's last cached ones (see Known API quirks).
+- While the station stays offline, telemetry is not requested,
+  so no lines are written.
+
+Size: one line × polls per day. With `EF_INTERVAL_SECONDS=10` that is
+8640 lines a day. Check the real line size with `wc -lc raw.jsonl`.
+
+Typical use: run with `-raw` through a full discharge, stop the monitor,
+and analyse the file with a script.
 
 ## Config reload
 
