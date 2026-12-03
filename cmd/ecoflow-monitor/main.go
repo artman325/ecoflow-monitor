@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -16,14 +18,25 @@ import (
 )
 
 type refreshResult struct {
-	device    *ecoflow.DeviceInfo
-	telemetry *ecoflow.Telemetry
-	err       error
+	device       *ecoflow.DeviceInfo
+	telemetry    *ecoflow.Telemetry
+	rawTelemetry json.RawMessage
+	err          error
 }
 type refreshState struct {
 	lastTelemetry *ecoflow.Telemetry
 	lastUpdate    time.Time
 	failures      int
+}
+
+type rawRecord struct {
+	Time   time.Time       `json:"time"`
+	Online bool            `json:"online"`
+	Data   json.RawMessage `json:"data"`
+}
+
+func encodeRawRecord(t time.Time, online bool, data json.RawMessage) ([]byte, error) {
+	return json.Marshal(rawRecord{Time: t, Online: online, Data: data})
 }
 
 // version is set at build time: -ldflags "-X main.version=v0.1.0"
@@ -62,6 +75,8 @@ func main() {
 
 	envPath := flag.String("env", filepath.Join(filepath.Dir(e), ".env"), "path to env file")
 	noRegistry := flag.Bool("no-registry", false, "do not write to the registry (for a second copy that only prints to the console)")
+	logPath := flag.String("log", "", "path to log file")
+	rawPath := flag.String("raw", "", "path to raw API data file (JSON lines)")
 	flag.Parse()
 
 	if !*noRegistry {
@@ -71,28 +86,52 @@ func main() {
 		}
 	}
 
-	fmt.Println("started", version)
-	run(ctx, *envPath, *noRegistry)
+	var outWriter io.Writer = os.Stdout
+	var errWriter io.Writer = os.Stderr
+	var rawWriter io.Writer = io.Discard
+	if *logPath != "" {
+		fLog, err := os.OpenFile(*logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "fopen log: %v\n", err)
+			os.Exit(1)
+		}
+		defer fLog.Close()
+		outWriter = io.MultiWriter(os.Stdout, fLog)
+		errWriter = io.MultiWriter(os.Stderr, fLog)
+	}
 
-	fmt.Println("exited cleanly")
+	if *rawPath != "" {
+		fRaw, err := os.OpenFile(*rawPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "fopen raw: %v\n", err)
+			os.Exit(1)
+		}
+		defer fRaw.Close()
+		rawWriter = fRaw
+	}
+
+	fmt.Fprintf(outWriter, "started %s\n", version)
+	run(ctx, *envPath, *noRegistry, outWriter, errWriter, rawWriter)
+
+	fmt.Fprintf(outWriter, "exited cleanly\n")
 }
 
-func writeSnapshot(snap *output.Snapshot, noRegistry bool) {
-	if err := snap.WriteStdout(); err != nil {
-		fmt.Fprintf(os.Stderr, "stdout: %v\n", err)
+func writeSnapshot(snap *output.Snapshot, noRegistry bool, outWriter, errWriter io.Writer) {
+	if err := snap.WriteText(outWriter); err != nil {
+		fmt.Fprintf(errWriter, "stdout: %v\n", err)
 	}
 	if !noRegistry {
 		if err := snap.WriteRegistry(); err != nil {
-			fmt.Fprintf(os.Stderr, "registry: %v\n", err)
+			fmt.Fprintf(errWriter, "registry: %v\n", err)
 		}
 	}
 }
 
 // waitOrCancel waits for pause and reports whether it was cancelled by Ctrl+C.
-func waitOrCancel(ctx context.Context, pause time.Duration) bool {
+func waitOrCancel(ctx context.Context, pause time.Duration, outWriter io.Writer) bool {
 	select {
 	case <-ctx.Done():
-		fmt.Println("stopping...", ctx.Err())
+		fmt.Fprintf(outWriter, "stopping... %s\n", ctx.Err())
 		return true
 	case <-time.After(pause):
 
@@ -100,7 +139,7 @@ func waitOrCancel(ctx context.Context, pause time.Duration) bool {
 	return false
 }
 
-func run(ctx context.Context, envPath string, noRegistry bool) {
+func run(ctx context.Context, envPath string, noRegistry bool, outWriter, errWriter, rawWriter io.Writer) {
 	var cfg *config.Config
 	var err error
 	for { // runs until Ctrl+C
@@ -109,8 +148,8 @@ func run(ctx context.Context, envPath string, noRegistry bool) {
 
 			if err != nil {
 				errCat := errorCategory(err)
-				fmt.Fprintln(os.Stderr, err)
-				fmt.Fprintln(os.Stderr, errCat)
+				fmt.Fprintln(errWriter, err)
+				fmt.Fprintln(errWriter, errCat)
 
 				snap := &output.Snapshot{}
 				snap.HasError = true
@@ -118,14 +157,14 @@ func run(ctx context.Context, envPath string, noRegistry bool) {
 				snap.ErrorCategory = errCat
 				snap.Heartbeat = time.Now()
 
-				writeSnapshot(snap, noRegistry)
+				writeSnapshot(snap, noRegistry, outWriter, errWriter)
 			} else {
 				break
 			}
 
 			pause := time.Minute
 
-			if cancelled := waitOrCancel(ctx, pause); cancelled {
+			if cancelled := waitOrCancel(ctx, pause, outWriter); cancelled {
 				return
 			}
 		}
@@ -138,11 +177,11 @@ func run(ctx context.Context, envPath string, noRegistry bool) {
 
 			if res.err != nil {
 				errCat := errorCategory(res.err)
-				fmt.Fprintln(os.Stderr, res.err)
-				fmt.Fprintln(os.Stderr, errCat)
+				fmt.Fprintln(errWriter, res.err)
+				fmt.Fprintln(errWriter, errCat)
 
 				if errors.Is(res.err, ecoflow.ErrMultipleDevices) {
-					fmt.Fprintln(os.Stderr, "hint: set EF_SN in .env to one of the SNs above")
+					fmt.Fprintln(errWriter, "hint: set EF_SN in .env to one of the SNs above")
 				}
 
 				if errCat == "credentials" || errCat == "device" {
@@ -152,15 +191,24 @@ func run(ctx context.Context, envPath string, noRegistry bool) {
 
 			now := time.Now()
 
+			if res.rawTelemetry != nil {
+				raw, err := encodeRawRecord(now, res.device.IsOnline(), res.rawTelemetry)
+				if err == nil {
+					fmt.Fprintf(rawWriter, "%s\n", raw)
+				} else {
+					fmt.Fprintf(errWriter, "raw: encode: %v\n", err)
+				}
+			}
+
 			st.update(&res, now)
 
 			snap := buildSnapshot(st, res, now)
 
-			writeSnapshot(snap, noRegistry)
+			writeSnapshot(snap, noRegistry, outWriter, errWriter)
 
 			pause := calculatePause(cfg.Interval, st.failures)
 
-			if cancelled := waitOrCancel(ctx, pause); cancelled {
+			if cancelled := waitOrCancel(ctx, pause, outWriter); cancelled {
 				return
 			}
 
@@ -234,9 +282,8 @@ func refresh(c *ecoflow.Client, sn string, st *refreshState) refreshResult {
 	}
 
 	if st.needTelemetry(res.device.IsOnline()) {
-		res.telemetry, res.err = c.DeviceTelemetry(res.device.SN)
+		res.telemetry, res.rawTelemetry, res.err = c.DeviceTelemetry(res.device.SN)
 	}
-
 	return res
 }
 

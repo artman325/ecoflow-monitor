@@ -92,7 +92,7 @@ func (c *Client) DeviceList() ([]DeviceInfo, error) {
 	return devices, nil
 }
 
-func (c *Client) DeviceTelemetry(sn string) (*Telemetry, error) {
+func (c *Client) DeviceTelemetry(sn string) (*Telemetry, json.RawMessage, error) {
 	path := "/iot-open/sign/device/quota/all"
 
 	params := make(map[string]string)
@@ -100,16 +100,15 @@ func (c *Client) DeviceTelemetry(sn string) (*Telemetry, error) {
 
 	res, err := c.get(path, params)
 	if err != nil {
-		return nil, fmt.Errorf("device telemetry: %w", err)
+		return nil, nil, fmt.Errorf("device telemetry: %w", err)
 	}
 
 	var telemetry Telemetry
 	if err := json.Unmarshal(res, &telemetry); err != nil {
-		return nil, fmt.Errorf("device telemetry: decode data: %w", err)
+		return nil, nil, fmt.Errorf("device telemetry: decode data: %w", err)
 	}
 
-	return &telemetry, nil
-
+	return &telemetry, res, nil
 }
 
 func (c *Client) get(path string, params map[string]string) (json.RawMessage, error) {

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -307,5 +309,46 @@ func TestStateUpdateKeepsTelemetryWhenOffline(t *testing.T) {
 	if !gotLastUpdate.Equal(expectedLastUpdate) {
 		t.Fatalf("got = %v, expected %v", gotLastUpdate, expectedLastUpdate)
 	}
+}
 
+func TestEncodeRawRecord(t *testing.T) {
+	r := rawRecord{Time: time.Now(), Online: true, Data: json.RawMessage(`{"ems.lcdShowSoc":63}`)}
+
+	encoded, err := encodeRawRecord(r.Time, r.Online, r.Data)
+	if err != nil {
+		t.Fatalf("encode error %v", err)
+	}
+
+	var data map[string]any
+	err = json.Unmarshal(encoded, &data)
+	if err != nil {
+		t.Fatalf("json unmarshal error %v", err)
+	}
+
+	if _, ok := data["time"]; !ok {
+		t.Fatalf("key \"time\" not found")
+	}
+	if _, ok := data["online"]; !ok {
+		t.Fatalf("key \"online\" not found")
+	}
+	if _, ok := data["data"]; !ok {
+		t.Fatalf("key \"data\" not found")
+	}
+
+	rawMap, ok := data["data"].(map[string]any)
+	if !ok {
+		t.Fatalf("data is not an object: %T", data["data"])
+	}
+
+	if _, ok := rawMap["ems.lcdShowSoc"]; !ok {
+		t.Fatalf("test key data[\"ems.lcdShowSoc\"] not found")
+	}
+
+	if rawMap["ems.lcdShowSoc"] != 63.0 {
+		t.Fatalf("ems.lcdShowSoc = %v; expected: %v", rawMap["ems.lcdShowSoc"], 63.0)
+	}
+
+	if bytes.Contains(encoded, []byte("\n")) {
+		t.Fatalf("encoded record contains a newline")
+	}
 }
