@@ -9,15 +9,16 @@ import (
 // Rainmeter skins read them, so renaming a field breaks the skins;
 // TestSnapshotFields catches it.
 const (
-	valHasTelemetry   = "HasTelemetry"
-	valBatteryPercent = "BatteryPercent"
-	valTotalInWatts   = "TotalInWatts"
-	valTotalOutWatts  = "TotalOutWatts"
-	valRemainMinutes  = "RemainMinutes"
-	valACInWatts      = "ACInWatts"
-	valACOutWatts     = "ACOutWatts"
-	valBatteryTemp    = "BatteryTemp"
-	valChargeState    = "ChargeState"
+	valHasTelemetry      = "HasTelemetry"
+	valBatteryPercent    = "BatteryPercent"
+	valBmsBatteryPercent = "BmsBatteryPercent"
+	valTotalInWatts      = "TotalInWatts"
+	valTotalOutWatts     = "TotalOutWatts"
+	valRemainMinutes     = "RemainMinutes"
+	valACInWatts         = "ACInWatts"
+	valACOutWatts        = "ACOutWatts"
+	valBatteryTemp       = "BatteryTemp"
+	valChargeState       = "ChargeState"
 
 	valHasDevice = "HasDevice"
 	valOnline    = "Online"
@@ -67,6 +68,7 @@ func snapshotValues(snap *Snapshot) map[string]string {
 
 	if snap.HasTelemetry {
 		values[valBatteryPercent] = strconv.Itoa(snap.BatteryPercent)
+		values[valBmsBatteryPercent] = strconv.Itoa(snap.BmsBatteryPercent)
 		values[valTotalInWatts] = strconv.Itoa(snap.TotalInWatts)
 		values[valTotalOutWatts] = strconv.Itoa(snap.TotalOutWatts)
 		values[valRemainMinutes] = strconv.Itoa(snap.RemainMinutes)
@@ -90,21 +92,22 @@ func snapshotValues(snap *Snapshot) map[string]string {
 // resetValues returns the values written on startup: zeros, and empty error fields.
 func resetValues() map[string]string {
 	return map[string]string{
-		valHeartbeat:      "0",
-		valOnline:         "0",
-		valHasDevice:      "0",
-		valBatteryPercent: "0",
-		valTotalInWatts:   "0",
-		valTotalOutWatts:  "0",
-		valRemainMinutes:  "0",
-		valBatteryTemp:    "0",
-		valACInWatts:      "0",
-		valACOutWatts:     "0",
-		valChargeState:    "0",
-		valHasTelemetry:   "0",
-		valLastUpdate:     "0",
-		valHasError:       "0",
-		valErrorText:      "",
-		valErrorCategory:  "",
+		valHeartbeat:         "0",
+		valOnline:            "0",
+		valHasDevice:         "0",
+		valBatteryPercent:    "0",
+		valBmsBatteryPercent: "0",
+		valTotalInWatts:      "0",
+		valTotalOutWatts:     "0",
+		valRemainMinutes:     "0",
+		valBatteryTemp:       "0",
+		valACInWatts:         "0",
+		valACOutWatts:        "0",
+		valChargeState:       "0",
+		valHasTelemetry:      "0",
+		valLastUpdate:        "0",
+		valHasError:          "0",
+		valErrorText:         "",
+		valErrorCategory:     "",
 	}
 }

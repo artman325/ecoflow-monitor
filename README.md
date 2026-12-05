@@ -50,6 +50,8 @@ all as `REG_SZ`. Rainmeter reads numeric strings as numbers.
 - `HasTelemetry`, `HasDevice`, `HasError`: `1` or `0`.
 - `BatteryPercent`, `TotalInWatts`, `TotalOutWatts`, `ACInWatts`,
   `ACOutWatts`, `RemainMinutes`, `BatteryTemp`, `ChargeState`, `Online`.
+- `BmsBatteryPercent`: the BMS charge estimate, whole percent
+  (see Known API quirks).
 - `LastUpdate`, `Heartbeat`: local time as seconds since 1601-01-01,
   the format Rainmeter's Time measure expects.
 - `ErrorCategory`, `ErrorText`: empty when there is no error. Check
@@ -125,6 +127,9 @@ Not documented by EcoFlow.
   (seen when the battery is barely discharging).
 - `pd.sysChgDsgState`: `2` = charging, `1` = not charging
   (both discharging and passthrough). Use input/output watts to tell them apart.
+- `bmsMaster.actSoc` is the BMS's own charge estimate, sent as `46.0`.
+  It differs from the percentage on the station's screen (`ems.lcdShowSoc`),
+  sometimes by 15–20 points, and can exceed 100.
 - Battery health is reported too, not used yet: `bmsMaster.soh` (%),
   `bmsMaster.designCap` and `bmsMaster.fullCap` (mAh), `bmsMaster.cycles`.
 - Error codes seen so far:

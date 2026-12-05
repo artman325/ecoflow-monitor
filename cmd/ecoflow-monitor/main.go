@@ -230,6 +230,7 @@ func buildSnapshot(st refreshState, rr refreshResult, now time.Time) *output.Sna
 		out.ACInWatts = rr.telemetry.ACInWatts
 		out.ACOutWatts = rr.telemetry.ACOutWatts
 		out.BatteryPercent = rr.telemetry.BatteryPercent
+		out.BmsBatteryPercent = int(rr.telemetry.BmsBatteryPercent) // truncate: shown as a whole percent like BatteryPercent
 		out.BatteryTemp = rr.telemetry.BatteryTemp
 		out.ChargeState = rr.telemetry.ChargeState
 		out.RemainMinutes = rr.telemetry.RemainMinutes

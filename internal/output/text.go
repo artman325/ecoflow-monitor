@@ -7,11 +7,12 @@ import (
 )
 
 // WriteText writes the snapshot to w as a single line, for example:
-// 2026-12-03 15:14:18 online   94% in  184W out  184W remain 5999m 28°C updated 15:14:18
+// 2026-12-03 15:14:18 online   94% (95%) in  184W out  184W remain 5999m 28°C updated 15:14:18
 func (snap *Snapshot) WriteText(w io.Writer) error {
 	var heartbeatStr string
 	var onlineStr string
 	var batteryPercentStr string
+	var bmsBatteryPercentStr string
 	var totalInWattsStr string
 	var totalOutWattsStr string
 	var remainMinutesStr string
@@ -37,6 +38,7 @@ func (snap *Snapshot) WriteText(w io.Writer) error {
 
 	if snap.HasTelemetry {
 		batteryPercentStr = fmt.Sprintf("%d%%", snap.BatteryPercent)
+		bmsBatteryPercentStr = fmt.Sprintf("%d%%", snap.BmsBatteryPercent)
 		totalInWattsStr = fmt.Sprintf("%dW", snap.TotalInWatts)
 		totalOutWattsStr = fmt.Sprintf("%dW", snap.TotalOutWatts)
 		remainMinutesStr = fmt.Sprintf("%dm", snap.RemainMinutes)
@@ -48,6 +50,7 @@ func (snap *Snapshot) WriteText(w io.Writer) error {
 		}
 	} else {
 		batteryPercentStr = "-"
+		bmsBatteryPercentStr = "-"
 		totalInWattsStr = "-"
 		totalOutWattsStr = "-"
 		remainMinutesStr = "-"
@@ -55,11 +58,12 @@ func (snap *Snapshot) WriteText(w io.Writer) error {
 		lastUpdateStr = "--:--:--"
 	}
 
-	pattern := "%19s %-8s %3s in %5s out %5s remain %5s %4s updated %8s\n"
+	pattern := "%19s %-8s %3s (%3s) in %5s out %5s remain %5s %4s updated %8s\n"
 	args := []any{
 		heartbeatStr,
 		onlineStr,
 		batteryPercentStr,
+		bmsBatteryPercentStr,
 		totalInWattsStr,
 		totalOutWattsStr,
 		remainMinutesStr,
