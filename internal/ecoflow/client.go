@@ -41,10 +41,11 @@ type DeviceInfo struct {
 }
 
 type Telemetry struct {
-	BatteryPercent int `json:"ems.lcdShowSoc"` // battery level shown on the station's screen, %
-	TotalInWatts   int `json:"pd.wattsInSum"`  // total input power, W
-	TotalOutWatts  int `json:"pd.wattsOutSum"` // total output power (all ports), W
-	RemainMinutes  int `json:"pd.remainTime"`  // minutes until full (charging) or until empty (discharging), always positive; 5999 = neither
+	BatteryPercent    int     `json:"ems.lcdShowSoc"`   // battery level shown on the station's screen, %
+	BmsBatteryPercent float64 `json:"bmsMaster.actSoc"` // BMS state-of-charge estimate, %; differs from lcdShowSoc and can exceed 100
+	TotalInWatts      int     `json:"pd.wattsInSum"`    // total input power, W
+	TotalOutWatts     int     `json:"pd.wattsOutSum"`   // total output power (all ports), W
+	RemainMinutes     int     `json:"pd.remainTime"`    // minutes until full (charging) or until empty (discharging), always positive; 5999 = neither
 
 	ACInWatts   int `json:"inv.inputWatts"`    // AC input (grid) power, W; 0 while plugged in means grid power is out
 	ACOutWatts  int `json:"inv.outputWatts"`   // AC outlets output power, W

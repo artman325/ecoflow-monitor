@@ -352,3 +352,64 @@ func TestEncodeRawRecord(t *testing.T) {
 		t.Fatalf("encoded record contains a newline")
 	}
 }
+
+func TestBuildSnapshotFromJSON(t *testing.T) {
+	var telemetry ecoflow.Telemetry
+	raw := `{
+	"ems.lcdShowSoc":61,
+	"bmsMaster.actSoc":57.0,
+	"pd.wattsInSum":312,
+	"pd.wattsOutSum":148,
+	"pd.remainTime":580,
+	"inv.inputWatts":296,
+	"inv.outputWatts":137,
+	"bmsMaster.temp":26,
+	"pd.sysChgDsgState":1
+	}`
+
+	if err := json.Unmarshal([]byte(raw), &telemetry); err != nil {
+		t.Fatalf("json.Unmarshal: %v", err)
+	}
+
+	now := time.Now()
+	lastUpdate := now.Add(time.Duration(-10) * time.Minute)
+
+	st := refreshState{
+		lastTelemetry: &telemetry,
+		lastUpdate:    lastUpdate,
+	}
+	res := refreshResult{
+		device:    &ecoflow.DeviceInfo{Online: 1},
+		telemetry: &telemetry,
+	}
+
+	snap := buildSnapshot(st, res, now)
+
+	if snap.BatteryPercent != 61 {
+		t.Errorf("BatteryPercent: got %d, expected 61", snap.BatteryPercent)
+	}
+	if snap.BmsBatteryPercent != 57 {
+		t.Errorf("BmsBatteryPercent: got %d, expected 57", snap.BmsBatteryPercent)
+	}
+	if snap.TotalInWatts != 312 {
+		t.Errorf("TotalInWatts: got %d, expected 312", snap.TotalInWatts)
+	}
+	if snap.TotalOutWatts != 148 {
+		t.Errorf("TotalOutWatts: got %d, expected 148", snap.TotalOutWatts)
+	}
+	if snap.RemainMinutes != 580 {
+		t.Errorf("RemainMinutes: got %d, expected 580", snap.RemainMinutes)
+	}
+	if snap.ACInWatts != 296 {
+		t.Errorf("ACInWatts: got %d, expected 296", snap.ACInWatts)
+	}
+	if snap.ACOutWatts != 137 {
+		t.Errorf("ACOutWatts: got %d, expected 137", snap.ACOutWatts)
+	}
+	if snap.BatteryTemp != 26 {
+		t.Errorf("BatteryTemp: got %d, expected 26", snap.BatteryTemp)
+	}
+	if snap.ChargeState != 1 {
+		t.Errorf("ChargeState: got %d, expected 1", snap.ChargeState)
+	}
+}
