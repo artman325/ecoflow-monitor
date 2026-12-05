@@ -134,7 +134,7 @@ Not documented by EcoFlow.
 
 ## Build
 
-    GOOS=windows GOARCH=amd64 go build -o ecoflow-monitor.exe -ldflags "-X main.version=$(git describe --tags --always --dirty)" ./cmd/ecoflow-monitor
+    GOOS=windows GOARCH=amd64 go build -o bin/ecoflow-monitor.exe -ldflags "-X main.version=$(git describe --tags --always --dirty)" ./cmd/ecoflow-monitor
 
 The skin file is saved as UTF-16 LE: Rainmeter needs it for the non-ASCII
 characters (▲ ▼ ◐ °).
