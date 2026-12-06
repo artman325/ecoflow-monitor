@@ -132,7 +132,8 @@ func main() {
 	var httpServer *http.Server
 
 	if *httpAddr != "" {
-		mux := http.NewServeMux()
+		mux := httpapi.NewHandler(&httpResp)
+
 		httpServer = &http.Server{
 			Handler: mux,
 		}
