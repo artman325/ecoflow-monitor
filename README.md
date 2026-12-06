@@ -31,13 +31,16 @@ and set Run to Minimized in the shortcut properties.
 
 ## Usage
 
-    ecoflow-monitor.exe [-env path] [-no-registry] [-log path] [-raw path]
+    ecoflow-monitor.exe [-env path] [-no-registry] [-log path] [-raw path] [-http address]
 
 - `-env` path to the `.env` file (default: next to the executable)
 - `-no-registry` print to the console only, do not touch the registry
 - `-log` also write the console output (status lines and errors) to a file
 - `-raw` write the full `quota/all` data of every poll to a file,
   one JSON object per line
+- `-http` serve the latest data over HTTP on this address, for example
+  `192.168.0.1:8080` or `:8080` (all interfaces). Off by default.
+  See HTTP API.
 
 Relative paths for `-log` and `-raw` are resolved from the working
 directory, not from the folder of the executable.
@@ -59,6 +62,42 @@ all as `REG_SZ`. Rainmeter reads numeric strings as numbers.
 
 A poll without new data leaves the previous values in place. All values
 are reset on startup.
+
+## HTTP API
+
+With `-http`, the monitor serves one endpoint:
+
+    GET /raw
+
+It always answers `200` with `Content-Type: application/json`; the state
+is in the body. `HEAD /raw` works too; other paths get `404`,
+other methods `405`.
+
+    {"ok":true,"record":{...}}
+    {"ok":false,"record":{...},"error":{"category":"connection","text":"..."}}
+    {"ok":false,"error":{"category":"loading","text":"waiting for the first poll"}}
+
+- `ok` is `true` only when the last poll succeeded and the station is online.
+- `record` is the same object as a line of the `-raw` file: `time`, `online`
+  and the full `data`. It is missing until the first successful poll,
+  and again after `.env` is reloaded.
+  After an error it holds the last successful record; check `time` to see
+  how old it is.
+- `error.category`: the same categories as `ErrorCategory` in the registry
+  (`credentials`, `api`, `device`, `config`, `connection`), plus:
+  - `loading` — no poll has finished yet;
+  - `offline` — the station is offline, `record` holds the last data;
+  - `internal` — the monitor could not encode the record.
+
+Example:
+
+    curl http://192.168.0.1:8080/raw
+
+If the address is taken or invalid, the monitor exits on startup.
+On Ctrl+C it waits up to 10 seconds for requests in progress.
+
+There is no authentication and no TLS. Listen on a local address only and
+do not forward the port to the internet; use a VPN for remote access.
 
 ## Polling
 
