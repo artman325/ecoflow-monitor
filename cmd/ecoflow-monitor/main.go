@@ -10,10 +10,12 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"github.com/artman325/ecoflow-monitor/internal/config"
 	"github.com/artman325/ecoflow-monitor/internal/ecoflow"
+	"github.com/artman325/ecoflow-monitor/internal/httpapi"
 	"github.com/artman325/ecoflow-monitor/internal/output"
 )
 
@@ -23,8 +25,10 @@ type refreshResult struct {
 	rawTelemetry json.RawMessage
 	err          error
 }
+
 type refreshState struct {
 	lastTelemetry *ecoflow.Telemetry
+	lastRecord    json.RawMessage
 	lastUpdate    time.Time
 	failures      int
 }
@@ -34,6 +38,12 @@ type rawRecord struct {
 	Online bool            `json:"online"`
 	Data   json.RawMessage `json:"data"`
 }
+
+const (
+	categoryInternal = "internal"
+	categoryOffline  = "offline"
+	textOffline      = "station is offline"
+)
 
 func encodeRawRecord(t time.Time, online bool, data json.RawMessage) ([]byte, error) {
 	return json.Marshal(rawRecord{Time: t, Online: online, Data: data})
@@ -64,6 +74,10 @@ func (st *refreshState) needTelemetry(online bool) bool {
 }
 
 func main() {
+	var httpResp atomic.Pointer[[]byte]
+	loading := httpapi.BuildLoading()
+	httpResp.Store(&loading)
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 
@@ -111,7 +125,7 @@ func main() {
 	}
 
 	fmt.Fprintf(outWriter, "started %s\n", version)
-	run(ctx, *envPath, *noRegistry, outWriter, errWriter, rawWriter)
+	run(ctx, *envPath, *noRegistry, &httpResp, outWriter, errWriter, rawWriter)
 
 	fmt.Fprintf(outWriter, "exited cleanly\n")
 }
@@ -139,9 +153,18 @@ func waitOrCancel(ctx context.Context, pause time.Duration, outWriter io.Writer)
 	return false
 }
 
-func run(ctx context.Context, envPath string, noRegistry bool, outWriter, errWriter, rawWriter io.Writer) {
+func run(ctx context.Context, envPath string, noRegistry bool, httpResp *atomic.Pointer[[]byte], outWriter, errWriter, rawWriter io.Writer) {
 	var cfg *config.Config
 	var err error
+
+	store := func(resp []byte, buildErr error) {
+		if buildErr == nil {
+			httpResp.Store(&resp)
+		} else {
+			fmt.Fprintf(errWriter, "http: %v\n", buildErr)
+		}
+	}
+
 	for { // runs until Ctrl+C
 		for { // reading mode: retry loading .env until it succeeds
 			cfg, err = config.Load(envPath)
@@ -158,6 +181,8 @@ func run(ctx context.Context, envPath string, noRegistry bool, outWriter, errWri
 				snap.Heartbeat = time.Now()
 
 				writeSnapshot(snap, noRegistry, outWriter, errWriter)
+
+				store(httpapi.BuildError(errCat, err.Error(), nil))
 			} else {
 				break
 			}
@@ -191,12 +216,15 @@ func run(ctx context.Context, envPath string, noRegistry bool, outWriter, errWri
 
 			now := time.Now()
 
+			var lastRecordError error
 			if res.rawTelemetry != nil {
 				raw, err := encodeRawRecord(now, res.device.IsOnline(), res.rawTelemetry)
 				if err == nil {
 					fmt.Fprintf(rawWriter, "%s\n", raw)
+					st.lastRecord = raw
 				} else {
 					fmt.Fprintf(errWriter, "raw: encode: %v\n", err)
+					lastRecordError = err
 				}
 			}
 
@@ -205,6 +233,17 @@ func run(ctx context.Context, envPath string, noRegistry bool, outWriter, errWri
 			snap := buildSnapshot(st, res, now)
 
 			writeSnapshot(snap, noRegistry, outWriter, errWriter)
+
+			switch {
+			case lastRecordError != nil:
+				store(httpapi.BuildError(categoryInternal, lastRecordError.Error(), st.lastRecord))
+			case res.err != nil:
+				store(httpapi.BuildError(errorCategory(res.err), res.err.Error(), st.lastRecord))
+			case !res.device.IsOnline():
+				store(httpapi.BuildError(categoryOffline, textOffline, st.lastRecord))
+			default:
+				store(httpapi.BuildRecord(st.lastRecord))
+			}
 
 			pause := calculatePause(cfg.Interval, st.failures)
 
