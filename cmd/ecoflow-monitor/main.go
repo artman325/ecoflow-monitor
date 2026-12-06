@@ -7,6 +7,8 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -91,6 +93,7 @@ func main() {
 	noRegistry := flag.Bool("no-registry", false, "do not write to the registry (for a second copy that only prints to the console)")
 	logPath := flag.String("log", "", "path to log file")
 	rawPath := flag.String("raw", "", "path to raw API data file (JSON lines)")
+	httpAddr := flag.String("http", "", "serve the HTTP API on this address, e.g. 192.168.0.1:8080 (default: off)")
 	flag.Parse()
 
 	if !*noRegistry {
@@ -125,7 +128,39 @@ func main() {
 	}
 
 	fmt.Fprintf(outWriter, "started %s\n", version)
+
+	var httpServer *http.Server
+
+	if *httpAddr != "" {
+		mux := http.NewServeMux()
+		httpServer = &http.Server{
+			Handler: mux,
+		}
+
+		listener, err := net.Listen("tcp", *httpAddr)
+		if err != nil {
+			fmt.Fprintf(errWriter, "http: listen: %v\n", err)
+			os.Exit(1)
+		}
+		go func() {
+			err := httpServer.Serve(listener)
+			if !errors.Is(err, http.ErrServerClosed) {
+				fmt.Fprintf(errWriter, "http: %v\n", err)
+			}
+		}()
+	}
+
 	run(ctx, *envPath, *noRegistry, &httpResp, outWriter, errWriter, rawWriter)
+
+	if httpServer != nil {
+		httpServerCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+
+		err = httpServer.Shutdown(httpServerCtx)
+		if err != nil {
+			fmt.Fprintf(errWriter, "http: shutdown: %v\n", err)
+		}
+	}
 
 	fmt.Fprintf(outWriter, "exited cleanly\n")
 }
