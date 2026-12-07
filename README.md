@@ -5,7 +5,9 @@ through a Rainmeter skin. Showing it in games through HWiNFO and RTSS
 is planned.
 
 It polls the official EcoFlow Open API and writes the state to the
-Windows registry, where Rainmeter reads it. Tested with a DELTA Max 2000.
+Windows registry, where Rainmeter reads it. It can also serve the data over
+HTTP, so the monitor can run on another machine, such as a router, and
+a second skin reads it from there. Tested with a DELTA Max 2000.
 
 This is mostly a project for learning Go.
 
@@ -22,12 +24,40 @@ This is mostly a project for learning Go.
        # EF_HOST=https://api-e.ecoflow.com
        # EF_INTERVAL_SECONDS=60
 
+   Comments must be on their own line: text after a value, `#` included,
+   becomes part of the value.
+
 3. Run `ecoflow-monitor.exe`. A status line is printed on every poll.
 4. Copy `rainmeter/EcoFlow` to `Documents\Rainmeter\Skins`, then in
    Rainmeter choose Refresh all and load `EcoFlow\EcoFlow.ini`.
 
 To start it with Windows, put a shortcut to the exe in `shell:startup`
 and set Run to Minimized in the shortcut properties.
+
+### Skin over HTTP
+
+`rainmeter/EcoFlowHttp` reads the monitor's HTTP API instead of the
+registry, so the monitor can run anywhere on the local network.
+
+1. Start the monitor with `-http`, for example `-http 192.168.0.1:8090`
+   (see HTTP API).
+2. Copy `rainmeter/EcoFlowHttp` to `Documents\Rainmeter\Skins`.
+3. Open `EcoFlowHttp.ini` and set `Url` in `[Variables]` to
+   `http://<address>/raw`.
+4. In Rainmeter choose Refresh all and load `EcoFlowHttp\EcoFlowHttp.ini`.
+
+It shows the same as the registry skin, plus:
+
+- ⚖ next to the arrow while the BMS balances the cells;
+- `+` at the end of the bottom line opens details: pack voltage and current,
+  health and cycles, capacity, every cell voltage with the lowest marked `*`,
+  temperatures, grid voltage, output by port, and charge limits.
+
+The data is fetched every 10 seconds. The widget turns grey when the monitor
+is unreachable, reports an error, or the record has not changed for
+`StaleAfter` seconds (7 minutes by default).
+
+Both skins can run at the same time: they are separate Rainmeter configs.
 
 ## Usage
 
@@ -180,5 +210,5 @@ Not documented by EcoFlow.
 
     GOOS=windows GOARCH=amd64 go build -o bin/ecoflow-monitor.exe -ldflags "-X main.version=$(git describe --tags --always --dirty)" ./cmd/ecoflow-monitor
 
-The skin file is saved as UTF-16 LE: Rainmeter needs it for the non-ASCII
-characters (▲ ▼ ◐ °).
+The skin `.ini` files are saved as UTF-16 LE: Rainmeter needs it for the
+non-ASCII characters (▲ ▼ ◐ ° ⚖). `ecoflow.lua` is kept ASCII-only.
