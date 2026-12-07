@@ -81,9 +81,6 @@ local function parseDetails(s)
     set('DCells1', rows[1])
     set('DCells2', rows[2])
 
-    local balance = num(s, 'bmsMaster.balanceState') or 0
-    set('DBalance', fmt('balancing %s (state %d)', balance ~= 0 and 'now' or 'off', balance))
-
     set('DTemp', fmt('battery %d-%d   inverter %d   dc in %d   mppt %d',
         num(s, 'bmsMaster.minCellTemp') or 0, num(s, 'bmsMaster.maxCellTemp') or 0,
         num(s, 'inv.outTemp') or 0, num(s, 'inv.dcInTemp') or 0, num(s, 'mppt.mpptTemp') or 0))
@@ -185,8 +182,8 @@ function Parse()
         set('RemainH', math.floor(remain / 60))
         set('RemainM', remain % 60)
         set('Temp', num(s, 'bmsMaster.temp') or 0)
-        -- "2026-12-07T01:04:22.123+02:00": HH:MM in the monitor's time zone.
-        set('Upd', recordTime:sub(12, 16))
+        -- "2026-12-07T01:04:22.123+02:00": HH:MM:SS in the monitor's time zone.
+        set('Upd', recordTime:sub(12, 19))
 
         -- 1 = charging, 2 = discharging, 0 = idle or passthrough
         local dir = 0
@@ -198,10 +195,14 @@ function Parse()
         set('Dir', dir)
 
         -- balanceState flickers between polls, so it counts as on for a minute after the last non-zero value.
-        if (num(s, 'bmsMaster.balanceState') or 0) ~= 0 then
+        local balance = num(s, 'bmsMaster.balanceState') or 0
+        if balance ~= 0 then
             lastBalance = os.time()
         end
-        set('BalOn', (lastBalance ~= nil and os.time() - lastBalance < 60) and 1 or 0)
+        local balOn = lastBalance ~= nil and os.time() - lastBalance < 60
+        set('BalOn', balOn and 1 or 0)
+        -- Same rule as the indicator; the raw state is shown for reference.
+        set('DBalance', fmt('balancing %s (state %d)', balOn and 'on' or 'off', balance))
 
         parseDetails(s)
         hasRecord = true
