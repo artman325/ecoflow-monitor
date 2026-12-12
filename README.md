@@ -7,7 +7,9 @@ is planned.
 It polls the official EcoFlow Open API and writes the state to the
 Windows registry, where Rainmeter reads it. It can also serve the data over
 HTTP, so the monitor can run on another machine, such as a router, and
-a second skin reads it from there. Tested with a DELTA Max 2000.
+a second skin reads it from there. The same server has a web page for
+checking the station from a phone on the local network.
+Tested with a DELTA Max 2000.
 
 This is mostly a project for learning Go.
 
@@ -95,9 +97,10 @@ are reset on startup.
 
 ## HTTP API
 
-With `-http`, the monitor serves one endpoint:
+With `-http`, the monitor serves two endpoints: `GET /raw` with the data
+as JSON and `GET /widget` with a web page (see below).
 
-    GET /raw
+### GET /raw
 
 It always answers `200` with `Content-Type: application/json`; the state
 is in the body. `HEAD /raw` works too; other paths get `404`,
@@ -125,6 +128,40 @@ Example:
 
 If the address is taken or invalid, the monitor exits on startup.
 On Ctrl+C it waits up to 10 seconds for requests in progress.
+
+### GET /widget
+
+A read-only HTML page with the latest station state, for checking the station
+from a phone or any browser on the local network:
+
+    http://192.168.0.1:8080/widget
+
+The page is rendered on the server, has no JavaScript and does not refresh
+itself: reload it to get new data. It shows:
+
+- charge level (screen and BMS), input and output power, remaining time;
+- pack voltage and current, SOH, cycles and capacity;
+- cell voltages with the lowest cell highlighted, and the balancing state;
+- temperatures;
+- grid, solar and per-output power, charge and discharge limits.
+
+States:
+
+- **loading**: no poll has finished yet;
+- **no data yet**: polls fail and there is no successful record yet;
+- **error**: the last poll failed; the last known data is shown greyed out;
+- **stale**: the data is 7 minutes old or older, or the station is offline;
+  the data is greyed out.
+
+It answers `200` with `Content-Type: text/html`. If the page cannot be
+built, it answers `500` and the error is printed. `HEAD` works too,
+other methods get `405`.
+
+Times are shown in the local time zone of the process. On systems without
+a time zone database (for example OpenWrt), build with `-tags timetzdata`
+(see Build) and set `TZ` for the process, for example `TZ=Europe/Kyiv`.
+
+### Security
 
 There is no authentication and no TLS. Listen on a local address only and
 do not forward the port to the internet; use a VPN for remote access.
@@ -199,8 +236,9 @@ Not documented by EcoFlow.
 - `bmsMaster.actSoc` is the BMS's own charge estimate, sent as `46.0`.
   It differs from the percentage on the station's screen (`ems.lcdShowSoc`),
   sometimes by 15–20 points, and can exceed 100.
-- Battery health is reported too, not used yet: `bmsMaster.soh` (%),
+- Battery health is reported too: `bmsMaster.soh` (%),
   `bmsMaster.designCap` and `bmsMaster.fullCap` (mAh), `bmsMaster.cycles`.
+  The HTTP skin details and the `/widget` page show them.
 - Error codes seen so far:
   - `8512` no permission to do it (SN not bound to the account)
   - `8513` accessKey is invalid
@@ -209,6 +247,14 @@ Not documented by EcoFlow.
 ## Build
 
     GOOS=windows GOARCH=amd64 go build -o bin/ecoflow-monitor.exe -ldflags "-X main.version=$(git describe --tags --always --dirty)" ./cmd/ecoflow-monitor
+
+For a router or another Linux machine without a time zone database,
+for example linux/arm64:
+
+    GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -tags timetzdata -o bin/ecoflow-monitor-arm64 -ldflags "-s -w -X main.version=$(git describe --tags --always --dirty)" ./cmd/ecoflow-monitor
+
+`-tags timetzdata` embeds the time zone database (about 450 KB), so `TZ`
+works without one on the system.
 
 The skin `.ini` files are saved as UTF-16 LE: Rainmeter needs it for the
 non-ASCII characters (▲ ▼ ◐ ° ⚖). `ecoflow.lua` is kept ASCII-only.
