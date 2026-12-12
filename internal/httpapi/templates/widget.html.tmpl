@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EcoFlow {{if .HasRecord}}{{.ScreenPercent}}%{{end}}</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; padding: 16px; background: #141414; color: #e6e6e6;
+         font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 420px; margin: 0 auto; }
+  .stale { color: #787878; }
+  .big { font-size: 48px; font-weight: 300; line-height: 1; }
+  .up { color: #5ac86e; } .down { color: #f0a03c; }
+  .muted { color: #9a9a9a; font-size: 13px; }
+  .error { color: #e65a5a; font-size: 13px; margin: 8px 0; word-break: break-word; }
+  .row { display: flex; gap: 16px; flex-wrap: wrap; margin: 4px 0; }
+  h2 { font-size: 13px; font-weight: 700; margin: 16px 0 4px; text-transform: uppercase;
+       letter-spacing: .05em; color: #b0b0b0; }
+  table { border-collapse: collapse; font: 13px/1.5 ui-monospace, Consolas, monospace; }
+  td { padding: 0 10px 0 0; text-align: right; }
+  td.low { color: #f0a03c; font-weight: 700; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0; font-size: 14px; }
+  dt { color: #9a9a9a; } dd { margin: 0; }
+</style>
+</head>
+<body>
+<main{{if .Stale}} class="stale"{{end}}>
+
+{{if .Loading}}
+  <p class="big">loading</p>
+  <p class="muted">waiting for the first poll</p>
+{{else}}
+{{if .ErrText}}<div class="error">{{.ErrCategory}}: {{.ErrText}}</div>{{end}}
+{{if not .HasRecord}}
+  <p class="muted">no data yet</p>
+{{else}}
+
+  <div class="row" style="align-items: baseline">
+    <span class="big">{{.ScreenPercent}}%</span>
+    {{if .Charging}}<span class="big up">▲</span>
+    {{else if .Discharging}}<span class="big down">▼</span>{{end}}
+    {{if .Balancing}}<span title="BMS is balancing the cells">⚖</span>{{end}}
+  </div>
+  <div class="row"><span>in {{.InWatts}} W</span><span>out {{.OutWatts}} W</span></div>
+  <div class="row">
+    <span>{{if .HasRemain}}{{.RemainHours}}h {{.RemainMinutes}}m{{else}}—{{end}}</span>
+    <span>{{.BatteryTemp}} °C</span>
+  </div>
+  <p class="muted">updated {{.Updated.Format "15:04:05"}} ({{.AgeSeconds}} s ago) · BMS {{.BMSPercent}}%{{if .Offline}} · station offline{{end}}</p>
+
+  <h2>Battery</h2>
+  <dl>
+    <dt>pack</dt><dd>{{printf "%.2f" .PackVolts}} V, {{printf "%.2f" .PackAmps}} A</dd>
+    <dt>health</dt><dd>SOH {{.SOH}}%, {{.Cycles}} cycles</dd>
+    <dt>capacity</dt><dd>{{.RemainCapMAh}} / {{.FullCapMAh}} mAh, design {{.DesignCapMAh}}</dd>
+  </dl>
+
+  <h2>Cells</h2>
+  <p class="muted">diff {{.CellDiffMV}} mV · low #{{.LowestCell}} · balancing {{if .Balancing}}on{{else}}off{{end}}</p>
+  <table>
+    <tr>{{range .Cells}}{{if eq .Index 8}}</tr><tr>{{end}}<td{{if .Lowest}} class="low"{{end}}>{{.MilliVolts}}</td>{{end}}</tr>
+  </table>
+
+  <h2>Temperature, °C</h2>
+  <dl>
+    <dt>battery</dt><dd>{{.BatteryTemp}}</dd>
+    <dt>inverter</dt><dd>{{.InverterTemp}}</dd>
+    <dt>dc in</dt><dd>{{.DCInTemp}}</dd>
+    <dt>mppt</dt><dd>{{.MPPTTemp}}</dd>
+  </dl>
+
+  <h2>Power</h2>
+  <dl>
+    <dt>grid</dt><dd>{{.GridVolts}} V, {{.GridWatts}} W</dd>
+    <dt>solar</dt><dd>{{.SolarWatts}} W</dd>
+    <dt>out</dt><dd>ac {{.ACOutWatts}} W, usb {{.USBOutWatts}} W, 12 V {{.DC12OutWatts}} W</dd>
+    <dt>limits</dt><dd>charge to {{.MaxChargePercent}}%, discharge to {{.MinDischargePercent}}%</dd>
+    <dt>ac charging</dt><dd>{{.ACChargeWatts}} W</dd>
+  </dl>
+
+{{end}}
+{{end}}
+</main>
+</body>
+</html>
