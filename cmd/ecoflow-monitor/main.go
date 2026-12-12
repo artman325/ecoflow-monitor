@@ -132,7 +132,7 @@ func main() {
 	var httpServer *http.Server
 
 	if *httpAddr != "" {
-		mux := httpapi.NewHandler(&httpResp)
+		mux := httpapi.NewHandler(&httpResp, errWriter)
 
 		httpServer = &http.Server{
 			Handler: mux,
@@ -372,12 +372,13 @@ func errorCategory(err error) string {
 	if errors.As(err, &apiErr) {
 		if apiErr.IsCredentialsError() {
 			return "credentials"
-		} else {
-			return "api"
 		}
-	} else if ecoflow.IsDeviceError(err) {
+		return "api"
+	}
+	if ecoflow.IsDeviceError(err) {
 		return "device"
-	} else if config.IsConfigError(err) {
+	}
+	if config.IsConfigError(err) {
 		return "config"
 	}
 	return "connection"
