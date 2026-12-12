@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -50,7 +51,8 @@ func TestNewHandler(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			httpResp.Store(&tc.data)
-			h := NewHandler(&httpResp)
+			var buf bytes.Buffer
+			h := NewHandler(&httpResp, &buf)
 
 			req := httptest.NewRequest(tc.method, tc.target, nil)
 			rec := httptest.NewRecorder()
@@ -66,6 +68,9 @@ func TestNewHandler(t *testing.T) {
 					t.Fatalf("body: got %s, want %s", rec.Body.String(), string(tc.data))
 				}
 			}
+			if buf.Len() != 0 {
+				t.Fatalf("errWriter = %q, want empty", buf.String())
+			}
 		})
 	}
 }
@@ -77,7 +82,8 @@ func TestNewHandlerServesLatest(t *testing.T) {
 	successByteData2 := []byte(`{"ok":true,"record":{"time":"2026-12-06T20:55:55.834214444Z","online":false,"data":{"pd.wattsInSum":0}}}`)
 
 	httpResp.Store(&successByteData1)
-	h := NewHandler(&httpResp)
+	var buf bytes.Buffer
+	h := NewHandler(&httpResp, &buf)
 
 	req := httptest.NewRequest("GET", "/raw", nil)
 	rec1 := httptest.NewRecorder()
@@ -94,5 +100,8 @@ func TestNewHandlerServesLatest(t *testing.T) {
 	}
 	if res2 != string(successByteData2) {
 		t.Fatalf("body: data2: got %s, want %s", res2, string(successByteData2))
+	}
+	if buf.Len() != 0 {
+		t.Fatalf("errWriter = %q, want empty", buf.String())
 	}
 }
