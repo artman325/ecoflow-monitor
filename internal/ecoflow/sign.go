@@ -54,9 +54,13 @@ func sign(params map[string]string, accessKey string, secretKey string, nonce st
 }
 
 func generateNonce() string {
+	return strconv.Itoa(generateNonceInt())
+}
+
+func generateNonceInt() int {
 	minNonce := 100000
 	maxNonce := 999999
-	return strconv.Itoa(rand.IntN(maxNonce-minNonce+1) + minNonce)
+	return rand.IntN(maxNonce-minNonce+1) + minNonce
 }
 
 func currentTimestamp() string {
