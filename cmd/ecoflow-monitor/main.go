@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -75,57 +76,82 @@ func (st *refreshState) needTelemetry(online bool) bool {
 	return st.lastTelemetry == nil || online
 }
 
+type acStateValue string
+
+func (b *acStateValue) Get() any { return string(*b) }
+func (b *acStateValue) Set(s string) error {
+	s = strings.ToLower(s)
+	if s != "on" && s != "off" {
+		return errors.New("must be \"on\" or \"off\"")
+	}
+	*b = acStateValue(s)
+	return nil
+}
+func (b *acStateValue) String() string { return string(*b) }
+
 func main() {
+	os.Exit(app())
+}
+
+func app() int {
+	e, err := os.Executable()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	envPath := flag.String("env", filepath.Join(filepath.Dir(e), ".env"), "path to env file")
+	noRegistry := flag.Bool("no-registry", false, "do not write to the registry (for a second copy that only prints to the console)")
+	logPath := flag.String("log", "", "path to log file")
+	rawPath := flag.String("raw", "", "path to raw API data file (JSON lines)")
+	httpAddr := flag.String("http", "", "serve the HTTP API on this address, e.g. 192.168.0.1:8080 (default: off)")
+
+	var acState acStateValue
+	flag.Var(&acState, "ac", "on|off: switch the AC output and exit")
+
+	flag.Parse()
+
+	var outWriter io.Writer = os.Stdout
+	var errWriter io.Writer = os.Stderr
+	var rawWriter io.Writer = io.Discard
+
+	if *logPath != "" {
+		fLog, err := os.OpenFile(*logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "fopen log: %v\n", err)
+			return 1
+		}
+		defer fLog.Close()
+		outWriter = io.MultiWriter(outWriter, fLog)
+		errWriter = io.MultiWriter(errWriter, fLog)
+	}
+
+	if acState != "" {
+		return switchAC(*envPath, acState.String(), outWriter, errWriter)
+	}
+
+	if !*noRegistry {
+		if err := output.ResetRegistry(); err != nil {
+			fmt.Fprintf(errWriter, "registry: %v\n", err)
+			return 1
+		}
+	}
+
+	if *rawPath != "" {
+		fRaw, err := os.OpenFile(*rawPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+		if err != nil {
+			fmt.Fprintf(errWriter, "fopen raw: %v\n", err)
+			return 1
+		}
+		defer fRaw.Close()
+		rawWriter = fRaw
+	}
+
 	var httpResp atomic.Pointer[[]byte]
 	loading := httpapi.BuildLoading()
 	httpResp.Store(&loading)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-
-	e, err := os.Executable()
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-
-	envPath := flag.String("env", filepath.Join(filepath.Dir(e), ".env"), "path to env file")
-	noRegistry := flag.Bool("no-registry", false, "do not write to the registry (for a second copy that only prints to the console)")
-	logPath := flag.String("log", "", "path to log file")
-	rawPath := flag.String("raw", "", "path to raw API data file (JSON lines)")
-	httpAddr := flag.String("http", "", "serve the HTTP API on this address, e.g. 192.168.0.1:8080 (default: off)")
-	flag.Parse()
-
-	if !*noRegistry {
-		if err := output.ResetRegistry(); err != nil {
-			fmt.Fprintf(os.Stderr, "registry: %v\n", err)
-			os.Exit(1)
-		}
-	}
-
-	var outWriter io.Writer = os.Stdout
-	var errWriter io.Writer = os.Stderr
-	var rawWriter io.Writer = io.Discard
-	if *logPath != "" {
-		fLog, err := os.OpenFile(*logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "fopen log: %v\n", err)
-			os.Exit(1)
-		}
-		defer fLog.Close()
-		outWriter = io.MultiWriter(os.Stdout, fLog)
-		errWriter = io.MultiWriter(os.Stderr, fLog)
-	}
-
-	if *rawPath != "" {
-		fRaw, err := os.OpenFile(*rawPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "fopen raw: %v\n", err)
-			os.Exit(1)
-		}
-		defer fRaw.Close()
-		rawWriter = fRaw
-	}
 
 	fmt.Fprintf(outWriter, "started %s\n", version)
 
@@ -141,7 +167,7 @@ func main() {
 		listener, err := net.Listen("tcp", *httpAddr)
 		if err != nil {
 			fmt.Fprintf(errWriter, "http: listen: %v\n", err)
-			os.Exit(1)
+			return 1
 		}
 		go func() {
 			err := httpServer.Serve(listener)
@@ -164,6 +190,7 @@ func main() {
 	}
 
 	fmt.Fprintf(outWriter, "exited cleanly\n")
+	return 0
 }
 
 func writeSnapshot(snap *output.Snapshot, noRegistry bool, outWriter, errWriter io.Writer) {
@@ -189,6 +216,40 @@ func waitOrCancel(ctx context.Context, pause time.Duration, outWriter io.Writer)
 	return false
 }
 
+func switchAC(envPath string, state string, outWriter, errWriter io.Writer) int {
+	var cfg *config.Config
+	var err error
+	var device *ecoflow.DeviceInfo
+
+	cfg, err = config.Load(envPath)
+	if err != nil {
+		printError(errWriter, err)
+		return 1
+	}
+
+	c := ecoflow.NewClient(cfg.Host, cfg.AccessKey, cfg.SecretKey)
+
+	device, err = selectDevice(c, cfg.SN)
+	if err != nil {
+		printError(errWriter, err)
+		return 1
+	}
+
+	if !device.IsOnline() {
+		fmt.Fprintf(errWriter, "ac: %s\n", textOffline)
+		return 1
+	}
+
+	err = c.SetACOutput(device.SN, state == "on")
+	if err != nil {
+		printError(errWriter, err)
+		return 1
+	}
+
+	fmt.Fprintf(outWriter, "ac: %s\n", state)
+	return 0
+}
+
 func run(ctx context.Context, envPath string, noRegistry bool, httpResp *atomic.Pointer[[]byte], outWriter, errWriter, rawWriter io.Writer) {
 	var cfg *config.Config
 	var err error
@@ -206,9 +267,7 @@ func run(ctx context.Context, envPath string, noRegistry bool, httpResp *atomic.
 			cfg, err = config.Load(envPath)
 
 			if err != nil {
-				errCat := errorCategory(err)
-				fmt.Fprintln(errWriter, err)
-				fmt.Fprintln(errWriter, errCat)
+				errCat := printError(errWriter, err)
 
 				snap := &output.Snapshot{}
 				snap.HasError = true
@@ -237,13 +296,7 @@ func run(ctx context.Context, envPath string, noRegistry bool, httpResp *atomic.
 			res := refresh(c, cfg.SN, &st)
 
 			if res.err != nil {
-				errCat := errorCategory(res.err)
-				fmt.Fprintln(errWriter, res.err)
-				fmt.Fprintln(errWriter, errCat)
-
-				if errors.Is(res.err, ecoflow.ErrMultipleDevices) {
-					fmt.Fprintln(errWriter, "hint: set EF_SN in .env to one of the SNs above")
-				}
+				errCat := printError(errWriter, res.err)
 
 				if errCat == "credentials" || errCat == "device" {
 					needReReadConfig = true
@@ -294,6 +347,17 @@ func run(ctx context.Context, envPath string, noRegistry bool, httpResp *atomic.
 	}
 }
 
+func printError(errWriter io.Writer, err error) string {
+	errCat := errorCategory(err)
+	fmt.Fprintln(errWriter, err)
+	fmt.Fprintln(errWriter, errCat)
+
+	if errors.Is(err, ecoflow.ErrMultipleDevices) {
+		fmt.Fprintln(errWriter, "hint: set EF_SN in .env to one of the SNs above")
+	}
+	return errCat
+}
+
 func buildSnapshot(st refreshState, rr refreshResult, now time.Time) *output.Snapshot {
 	out := output.Snapshot{}
 	if rr.device != nil {
@@ -342,17 +406,22 @@ func calculatePause(interval time.Duration, failures int) time.Duration {
 	return max(interval, (time.Minute * time.Duration(backoffSteps[idx])))
 }
 
-func refresh(c *ecoflow.Client, sn string, st *refreshState) refreshResult {
-	var res refreshResult
+func selectDevice(c *ecoflow.Client, sn string) (*ecoflow.DeviceInfo, error) {
 	var devices []ecoflow.DeviceInfo
+	var err error
 
-	devices, res.err = c.DeviceList()
-	if res.err != nil {
-		return res
+	devices, err = c.DeviceList()
+	if err != nil {
+		return nil, err
 	}
 
-	res.device, res.err = ecoflow.SelectDevice(devices, sn)
+	return ecoflow.SelectDevice(devices, sn)
+}
 
+func refresh(c *ecoflow.Client, sn string, st *refreshState) refreshResult {
+	var res refreshResult
+
+	res.device, res.err = selectDevice(c, sn)
 	if res.err != nil {
 		return res
 	}
