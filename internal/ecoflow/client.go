@@ -1,11 +1,13 @@
 package ecoflow
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 )
 
@@ -93,6 +95,28 @@ func (c *Client) DeviceList() ([]DeviceInfo, error) {
 	return devices, nil
 }
 
+func (c *Client) SendCommand(sn string, moduleType int, params map[string]any) error {
+	path := "/iot-open/sign/device/quota"
+	bodyParams := make(map[string]any)
+
+	bodyParams["id"] = generateNonceInt()
+	bodyParams["moduleType"] = moduleType
+	bodyParams["operateType"] = "TCP"
+	bodyParams["params"] = params
+	bodyParams["sn"] = sn
+
+	_, err := c.put(path, bodyParams)
+	return err
+}
+
+func (c *Client) SetACOutput(sn string, on bool) error {
+	enabled := 0
+	if on {
+		enabled = 1
+	}
+	return c.SendCommand(sn, 3, map[string]any{"cmdSet": 32, "enabled": enabled, "id": 66})
+}
+
 func (c *Client) DeviceTelemetry(sn string) (*Telemetry, json.RawMessage, error) {
 	path := "/iot-open/sign/device/quota/all"
 
@@ -114,8 +138,6 @@ func (c *Client) DeviceTelemetry(sn string) (*Telemetry, json.RawMessage, error)
 
 func (c *Client) get(path string, params map[string]string) (json.RawMessage, error) {
 	endpoint := c.host + path
-	nonce := generateNonce()
-	timestamp := currentTimestamp()
 
 	req, err := http.NewRequest(http.MethodGet, endpoint, nil)
 	if err != nil {
@@ -128,10 +150,73 @@ func (c *Client) get(path string, params map[string]string) (json.RawMessage, er
 	}
 	req.URL.RawQuery = v.Encode()
 
+	return c.do(req, params)
+}
+
+func flatten(items map[string]any, prefix string) (map[string]string, error) {
+	out := make(map[string]string)
+	if err := flattenValue(items, prefix, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func flattenValue(v any, prefix string, out map[string]string) error {
+	switch val := v.(type) {
+	case map[string]any:
+		for k, child := range val {
+			nextKey := k
+			if prefix != "" {
+				nextKey = prefix + "." + k
+			}
+			if err := flattenValue(child, nextKey, out); err != nil {
+				return err
+			}
+		}
+
+	case string:
+		out[prefix] = val
+
+	case int:
+		out[prefix] = strconv.Itoa(val)
+
+	default:
+		return fmt.Errorf("key %q: unsupported type %T", prefix, v)
+	}
+
+	return nil
+}
+
+func (c *Client) put(path string, bodyParams map[string]any) (json.RawMessage, error) {
+	endpoint := c.host + path
+
+	body, err := json.Marshal(bodyParams)
+	if err != nil {
+		return nil, fmt.Errorf("encode body: %w", err)
+	}
+	flatParams, err := flatten(bodyParams, "")
+	if err != nil {
+		return nil, fmt.Errorf("flatten body: %w", err)
+	}
+
+	req, err := http.NewRequest(http.MethodPut, endpoint, bytes.NewReader(body))
+	if err != nil {
+		return nil, fmt.Errorf("create request: %w", err)
+	}
+
+	req.Header.Set("Content-Type", "application/json;charset=UTF-8")
+
+	return c.do(req, flatParams)
+}
+
+func (c *Client) do(req *http.Request, flatParams map[string]string) (json.RawMessage, error) {
+	nonce := generateNonce()
+	timestamp := currentTimestamp()
+
 	req.Header.Set("accessKey", c.accessKey)
 	req.Header.Set("nonce", nonce)
 	req.Header.Set("timestamp", timestamp)
-	req.Header.Set("sign", sign(params, c.accessKey, c.secretKey, nonce, timestamp))
+	req.Header.Set("sign", sign(flatParams, c.accessKey, c.secretKey, nonce, timestamp))
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
