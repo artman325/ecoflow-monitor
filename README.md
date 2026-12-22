@@ -64,6 +64,7 @@ Both skins can run at the same time: they are separate Rainmeter configs.
 ## Usage
 
     ecoflow-monitor.exe [-env path] [-no-registry] [-log path] [-raw path] [-http address]
+    ecoflow-monitor.exe [-env path] [-log path] -ac on|off
 
 - `-env` path to the `.env` file (default: next to the executable)
 - `-no-registry` print to the console only, do not touch the registry
@@ -73,9 +74,35 @@ Both skins can run at the same time: they are separate Rainmeter configs.
 - `-http` serve the latest data over HTTP on this address, for example
   `192.168.0.1:8080` or `:8080` (all interfaces). Off by default.
   See HTTP API.
+- `-ac on|off` switch the AC output and exit, see Switching the AC output.
 
 Relative paths for `-log` and `-raw` are resolved from the working
 directory, not from the folder of the executable.
+
+## Switching the AC output
+
+    ecoflow-monitor -ac on
+    ecoflow-monitor -ac off
+
+Sends one command through the Open API and exits. The program does not
+poll the station, does not touch the registry, the `-raw` file or the HTTP
+server in this mode. Keys and `EF_SN` come from the same `.env`; with
+`-log`, the result and errors are also written to the log file.
+
+- Exit code `0`: the API accepted the command. `1`: an error, printed to
+  stderr, or the station is offline (the command is not sent then).
+- The value is case-insensitive (`ON` works too).
+- Repeating a command is safe: switching on an output that is already on
+  changes nothing.
+- "Accepted" means the cloud took the command, not that the station
+  carried it out. Check `inv.cfgAcEnabled` in the next poll.
+
+Example: switch the AC output on every day at 8:00 with cron:
+
+    0 8 * * * /path/to/ecoflow-monitor -env /path/to/.env -ac on
+
+The command format is documented for the DELTA Max; other models may
+need different values (see Known API quirks).
 
 ## Registry
 
@@ -221,28 +248,48 @@ Without the flag, a second copy also writes to the registry:
 ## Known API quirks
 
 Found by testing a DELTA Max 2000 against the official Open API (EU host).
-Not documented by EcoFlow.
+Mostly not in the public documentation; some points were later confirmed
+by the EcoFlow IoT Open Platform team.
 
 - `quota/all` has no timestamp. When the station goes offline, the API keeps
   returning the last cached values with `code: "0"`.
-- `online` in `device/list` lags 5–8 minutes behind the real state.
-  During that window the monitor keeps showing the cached values as fresh,
-  and `LastUpdate` keeps moving.
+- `online` in `device/list` lags 5–8 minutes behind the real state: the
+  cloud marks a device offline only after its session times out, and this
+  is not configurable. During that window the monitor keeps showing the
+  cached values as fresh, and `LastUpdate` keeps moving. Exact timing and
+  faster online/offline status are only available over MQTT.
 - `pd.remainTime` is always positive: minutes to full while charging,
   minutes to empty while discharging. `5999` = 99:59, the display cap
   (seen when the battery is barely discharging).
-- `pd.sysChgDsgState`: `2` = charging, `1` = not charging
-  (both discharging and passthrough). Use input/output watts to tell them apart.
+- `pd.sysChgDsgState`: `0` = idle, `1` = discharging, `2` = charging.
+  Passthrough (grid powers the outputs, the battery is full) also reports
+  `1`, so use input/output watts to tell it from real discharging.
 - `bmsMaster.actSoc` is the BMS's own charge estimate, sent as `46.0`.
   It differs from the percentage on the station's screen (`ems.lcdShowSoc`),
   sometimes by 15–20 points, and can exceed 100.
 - Battery health is reported too: `bmsMaster.soh` (%),
   `bmsMaster.designCap` and `bmsMaster.fullCap` (mAh), `bmsMaster.cycles`.
   The HTTP skin details and the `/widget` page show them.
-- Error codes seen so far:
-  - `8512` no permission to do it (SN not bound to the account)
-  - `8513` accessKey is invalid
-  - `8521` signature is wrong
+- Device commands (`PUT /iot-open/sign/device/quota`) for the DELTA Max
+  use `moduleType` plus `params` with `cmdSet: 32` and a command `id`.
+  AC output: `moduleType` 3, `id` 66, `enabled` 1/0. USB (PD DC) output:
+  `moduleType` 1, `id` 34. The body's top-level `id` is a message number.
+  The signature covers the body with nested keys flattened
+  (`params.cmdSet=32&params.enabled=1&...`), sorted like query parameters.
+- Error codes (the public documentation has no full list):
+  - `1006` invalid parameters, or the device is not allowed to read
+  - `8512` no permission (seen for an SN not bound to the account)
+  - `8513` accessKey is invalid, also when it does not match the region
+    (use `api-e.ecoflow.com` for the EU)
+  - `8515` device not bound
+  - `8516` device offline
+  - `8517` certificate not found
+  - `8518` unsupported `cmdSet`
+  - `8519` unsupported quota
+  - `8521` signature is wrong: wrong secret, timestamp not in
+    milliseconds, clock skew, or `Content-Type` set on a GET
+  - `8524` invalid parameters
+  - `8526` device info not found
 
 ## Build
 
